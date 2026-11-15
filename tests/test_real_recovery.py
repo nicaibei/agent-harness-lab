@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import json
+import subprocess
 from typing import Any
 
 import pytest
@@ -44,6 +45,36 @@ class BoundFakeChatModel(FakeMessagesListChatModel):
 
     def bind_tools(self, tools: Any, **kwargs: Any) -> BoundFakeChatModel:
         return self
+
+
+@pytest.mark.parametrize("returncode,expected", [(1, "test"), (2, "evaluator"), (3, "evaluator"), (4, "evaluator"), (5, "evaluator")])
+def test_hidden_test_exit_codes_separate_test_and_evaluator_failures(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, returncode: int, expected: str,
+) -> None:
+    monkeypatch.setattr(
+        "evals.real_recovery.subprocess.run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(args=[], returncode=returncode, stdout="pytest failed", stderr=""),
+    )
+    result = _run_hidden_tests(tmp_path, tmp_path / "test_example.py")
+    assert result["success"] is False
+    assert result["failure_class"] == expected
+
+
+def test_hidden_test_launch_error_is_evaluator_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def fail(*args: Any, **kwargs: Any) -> None:
+        raise OSError("pytest unavailable")
+
+    monkeypatch.setattr("evals.real_recovery.subprocess.run", fail)
+    result = _run_hidden_tests(tmp_path, tmp_path / "test_example.py")
+    assert result["failure_class"] == "evaluator"
+    assert result["exit_code"] == 127
+
+
+def test_missing_evaluator_path_is_classified_by_real_pytest(tmp_path: Path) -> None:
+    result = _run_hidden_tests(tmp_path, tmp_path / "missing_evaluator.py")
+    assert result["success"] is False
+    assert result["exit_code"] == 4
+    assert result["failure_class"] == "evaluator"
 
 
 def test_hidden_evaluator_fails_before_and_passes_after_real_code_fix(tmp_path: Path) -> None:

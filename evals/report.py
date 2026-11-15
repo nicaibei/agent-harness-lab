@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
+from harness.test_evidence import summarize_test_evidence
 
 FailureCategory = Literal[
     "success",
@@ -18,8 +19,10 @@ FailureCategory = Literal[
     "setup_error",
     "agent_error",
     "invalid_artifact",
+    "evaluator_error",
+    "incomplete_test_evidence",
 ]
-INFRASTRUCTURE_CATEGORIES = frozenset({"model_error", "setup_error", "invalid_artifact"})
+EXCLUDED_CATEGORIES = frozenset({"model_error", "setup_error", "invalid_artifact", "evaluator_error", "incomplete_test_evidence"})
 MODEL_ERROR_MARKERS = ("openai", "connection error", "quota", "model id")
 SETUP_ERROR_MARKERS = ("winerror", "access denied", "workspace")
 
@@ -29,6 +32,22 @@ def classify_run(report: Mapping[str, object]) -> FailureCategory:
     required = {"run_id", "task_id", "completed", "tests_passed"}
     if not required.issubset(report):
         return "invalid_artifact"
+    test_runs = report.get("test_runs")
+    if isinstance(test_runs, list):
+        for test_run in test_runs:
+            if isinstance(test_run, str):
+                try:
+                    test_run = json.loads(test_run)
+                except json.JSONDecodeError:
+                    continue
+            if isinstance(test_run, dict) and test_run.get("failure_class") == "evaluator":
+                return "evaluator_error"
+    if report["completed"] is True and "test_evidence_status" in report:
+        evidence = summarize_test_evidence(test_runs)
+        if (report.get("test_evidence_status") != "complete"
+                or not evidence["test_records_complete"]
+                or report["tests_passed"] is not evidence["last_test_passed"]):
+            return "incomplete_test_evidence"
     if report["completed"] is True and report["tests_passed"] is True:
         return "success"
     if report["completed"] is True:
@@ -100,7 +119,7 @@ def build_report(runs_dir: Path) -> dict[str, object]:
         valid = [
             attempt
             for attempt in task_attempts
-            if attempt.get("category") not in INFRASTRUCTURE_CATEGORIES
+            if attempt.get("category") not in EXCLUDED_CATEGORIES
         ]
         task_summaries[task_id] = {
             "attempt_count": len(task_attempts),
@@ -111,7 +130,7 @@ def build_report(runs_dir: Path) -> dict[str, object]:
     valid_attempts = [
         attempt
         for attempt in attempts
-        if attempt.get("category") not in INFRASTRUCTURE_CATEGORIES
+        if attempt.get("category") not in EXCLUDED_CATEGORIES
     ]
     successful_attempts = sum(attempt.get("category") == "success" for attempt in attempts)
     successful_valid = sum(attempt.get("category") == "success" for attempt in valid_attempts)
@@ -153,7 +172,7 @@ def render_markdown(report: Mapping[str, object]) -> str:
             "",
             "## 每个任务的主要结果",
             "",
-            "`latest_valid_attempt` 排除了模型、初始化和损坏产物问题，用于观察 Agent 任务表现。",
+            "`latest_valid_attempt` 排除了模型、初始化、损坏产物、明确评测异常和明确不完整的测试证据。评测异常或证据不完整本身不确定故障责任。",
             "",
             "| 任务 | 尝试数 | 最新有效分类 | 测试通过 | diff 字符数 |",
             "| --- | ---: | --- | --- | ---: |",

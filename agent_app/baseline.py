@@ -26,7 +26,9 @@ from harness.checkpoint import replay_events, summarize_checkpoints
 from harness.file_scope import file_changes, snapshot_file_hashes
 from harness.policy import PolicyMiddleware
 from harness.recovery import RecoveryMiddleware
+from harness.reproducibility import capture_reproducibility
 from harness.schema import EVENT_SCHEMA_VERSION, normalize_replay_report, normalize_run_report
+from harness.test_evidence import summarize_test_evidence
 from harness.usage import ModelUsageRecorder
 
 
@@ -128,6 +130,10 @@ def _record_event(events: list[dict[str, Any]], event: str, **details: Any) -> N
     )
 
 
+def _test_command() -> list[str]:
+    return [sys.executable, "-m", "pytest", "-q"]
+
+
 def _create_test_tool(workspace: Path) -> BaseTool:
     """Create a tool that runs only the workspace's pytest suite."""
     remaining_runs = 2
@@ -147,7 +153,7 @@ def _create_test_tool(workspace: Path) -> BaseTool:
         remaining_runs -= 1
         try:
             result = subprocess.run(
-                [sys.executable, "-m", "pytest", "-q"],
+                _test_command(),
                 cwd=workspace,
                 capture_output=True,
                 text=True,
@@ -160,15 +166,19 @@ def _create_test_tool(workspace: Path) -> BaseTool:
             )
         except OSError as error:
             return json.dumps(
-                {"success": False, "exit_code": 127, "output": f"Could not start pytest: {error}"}
+                {"success": False, "exit_code": 127, "output": f"Could not start pytest: {error}",
+                 "failure_class": "evaluator"}
             )
 
         output = "\n".join(part for part in (result.stdout.strip(), result.stderr.strip()) if part)
+        failure = ({"failure_class": "test" if result.returncode == 1 else "evaluator"}
+                   if result.returncode != 0 else {})
         return json.dumps(
             {
                 "success": result.returncode == 0,
                 "exit_code": result.returncode,
                 "output": output or "(pytest produced no output)",
+                **failure,
             },
             ensure_ascii=False,
         )
@@ -215,6 +225,10 @@ def run_task(issue: str, project: Path, *, task_id: str | None = None) -> Path:
 
     before = _snapshot_files(workspace)
     before_hashes = snapshot_file_hashes(workspace)
+    reproducibility = capture_reproducibility(
+        REPOSITORY_ROOT, task_id=task_id, issue=issue, initial_files=before_hashes,
+        model=model_name, test_argv=_test_command(), workspace=workspace,
+    )
     issue_time = datetime.now(UTC).isoformat()
     _record_event(
         events,
@@ -244,7 +258,7 @@ def run_task(issue: str, project: Path, *, task_id: str | None = None) -> Path:
         ),
         backend=FilesystemBackend(root_dir=workspace, virtual_mode=True),
         tools=[test_tool],
-        middleware=[policy, recovery],
+        middleware=[recovery, policy],
         checkpointer=checkpointer,
         system_prompt=(
             "You are a careful coding agent working in a disposable copy of a "
@@ -280,12 +294,11 @@ def run_task(issue: str, project: Path, *, task_id: str | None = None) -> Path:
         for message in messages
         if isinstance(message, ToolMessage) and message.name == "run_tests"
     ]
-    parsed_test_runs = []
-    for attempt, test_run in enumerate(test_runs, start=1):
-        if not isinstance(test_run, str):
+    evidence = summarize_test_evidence(test_runs)
+    for attempt, (test_run, parsed) in enumerate(zip(test_runs, evidence["records"]), start=1):
+        if parsed is None or type(parsed.get("success")) is not bool:
+            _record_event(events, "test_result_parse_error", attempt=attempt, content_preview=str(test_run)[:200])
             continue
-        parsed = json.loads(test_run)
-        parsed_test_runs.append(parsed)
         _record_event(
             events,
             "test_run",
@@ -294,7 +307,7 @@ def run_task(issue: str, project: Path, *, task_id: str | None = None) -> Path:
             exit_code=parsed.get("exit_code"),
             output=parsed.get("output", ""),
         )
-    tests_passed = bool(parsed_test_runs and parsed_test_runs[-1].get("success"))
+    tests_passed = evidence["last_test_passed"] is True
     _record_event(
         events,
         "agent_finished",
@@ -325,10 +338,12 @@ def run_task(issue: str, project: Path, *, task_id: str | None = None) -> Path:
         "workspace_exists": workspace.is_dir(),
         "file_changes": changes,
         "model_usage": usage.summary(),
+        "reproducibility": reproducibility,
         "final_response": final_response,
         "execution_error": execution_error,
         "completed": completed,
         "tests_passed": tests_passed,
+        "test_evidence_status": "complete" if evidence["test_records_complete"] else "incomplete",
         "test_runs": test_runs,
         "diff": diff,
         "events": events,

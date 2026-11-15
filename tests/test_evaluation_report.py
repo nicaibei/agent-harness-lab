@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from evals.report import build_report, classify_run, write_report
 
 
@@ -37,6 +39,50 @@ def test_classify_run_separates_model_and_test_failures() -> None:
             "execution_error": "OpenAIConnectionError: Connection error",
         }
     ) == "model_error"
+
+
+@pytest.mark.parametrize("test_run", [
+    {"success": False, "failure_class": "evaluator"},
+    '{"success": false, "failure_class": "evaluator"}',
+])
+@pytest.mark.parametrize("tests_passed", [True, False])
+def test_explicit_evaluator_failure_takes_precedence(test_run, tests_passed) -> None:
+    report = {"run_id": "a", "task_id": "t", "completed": True,
+              "tests_passed": tests_passed, "test_runs": ["{broken", None, test_run]}
+    assert classify_run(report) == "evaluator_error"
+
+
+@pytest.mark.parametrize("test_runs", [None, "invalid", ["{broken", None, "[]"]])
+def test_missing_or_malformed_test_records_keep_legacy_classification(test_runs) -> None:
+    report = {"run_id": "a", "task_id": "t", "completed": True,
+              "tests_passed": False, "test_runs": test_runs}
+    assert classify_run(report) == "test_failure"
+
+
+def test_evaluator_failure_is_counted_but_excluded_from_valid_attempts(tmp_path: Path) -> None:
+    _write_run(tmp_path, "run-01")
+    _write_run(tmp_path, "run-02", test_runs=['{"failure_class": "evaluator"}'])
+    report = build_report(tmp_path)
+    assert report["attempt_count"] == 2
+    assert report["category_counts"] == {"evaluator_error": 1, "success": 1}
+    assert report["valid_attempt_count"] == 1
+    assert report["valid_success_rate"] == 1.0
+    assert report["task_summaries"]["task-a"]["latest_valid_attempt"]["run_id"] == "run-01"
+
+
+def test_incomplete_new_test_evidence_is_excluded_from_valid_attempts(tmp_path: Path) -> None:
+    _write_run(tmp_path, "run-01")
+    _write_run(tmp_path, "run-02", tests_passed=False, test_evidence_status="incomplete")
+    report = build_report(tmp_path)
+    assert report["attempt_count"] == 2
+    assert report["category_counts"] == {"incomplete_test_evidence": 1, "success": 1}
+    assert report["valid_attempt_count"] == 1
+
+
+def test_inconsistent_new_test_evidence_is_excluded() -> None:
+    report = {"run_id": "a", "task_id": "t", "completed": True, "tests_passed": True,
+              "test_evidence_status": "complete", "test_runs": ['{"success": false}']}
+    assert classify_run(report) == "incomplete_test_evidence"
 
 
 def test_build_report_keeps_all_attempts_and_selects_latest_valid(tmp_path: Path) -> None:

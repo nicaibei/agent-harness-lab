@@ -176,14 +176,17 @@ def run_model_task(
 def _assess_model_result(task: FormalTaskSpec, report: dict[str, object]) -> dict[str, object]:
     """Combine task outcome with trusted workspace change evidence."""
     scope = assess_file_scope(report.get("file_changes"), task.expected_files)
-    test_runs = report.get("test_runs", [])
-    first = test_runs[0] if isinstance(test_runs, list) and test_runs else None
-    if isinstance(first, str):
-        try:
-            first = json.loads(first)
-        except json.JSONDecodeError:
-            first = None
-    first_failed = first.get("success") is False if isinstance(first, dict) else None
+    from harness.test_evidence import summarize_test_evidence
+
+    evidence = summarize_test_evidence(report.get("test_runs"))
+    first = evidence["first_test_passed"]
+    first_failed = not first if first is not None else None
+    evaluator_failed = evidence["evaluation_status"] == "evaluator_failure"
+    incomplete = (
+        not evidence["test_records_complete"]
+        or report.get("test_evidence_status") == "incomplete"
+        or report.get("tests_passed") is not evidence["last_test_passed"]
+    )
     required = (
         report.get("completed") is True
         and report.get("execution_error") is None
@@ -196,7 +199,17 @@ def _assess_model_result(task: FormalTaskSpec, report: dict[str, object]) -> dic
         success = None if scope["diff_scope_valid"] is None else (
             scope["diff_scope_valid"] is True and bool(scope["changed_files"])
         )
-    return {**scope, "first_test_failed": first_failed, "task_success": success}
+    if evaluator_failed:
+        success = None
+    elif incomplete and report.get("completed") is True:
+        success = None
+    return {
+        **scope,
+        "first_test_failed": first_failed,
+        "task_success": success,
+        "evaluation_status": ("evaluator_failure" if evaluator_failed else
+                              "incomplete_test_evidence" if incomplete else "no_evaluator_failure_observed"),
+    }
 
 
 def write_plan(plan: dict[str, object], output: Path) -> Path:

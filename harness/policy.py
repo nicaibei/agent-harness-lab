@@ -238,7 +238,11 @@ class PolicyMiddleware(AgentMiddleware):
         if reason is not None:
             return self._deny(request, reason, call_index)
         if tool_name == "run_tests" and self.require_baseline_test:
-            result = handler(request)
+            try:
+                result = handler(request)
+            except Exception:
+                self._emit("allow", tool_name, "baseline test invocation permitted", call_index)
+                raise
             self.baseline_test_completed = True
             failure_class = self._environment_failure_class(result)
             if self.stop_on_environment_failure and failure_class is not None:

@@ -71,6 +71,7 @@ def test_passing_tests_with_unlisted_empty_file_are_not_success(tmp_path, monkey
     (workspace / "unlisted.txt").touch()
     report = {
         "completed": True, "tests_passed": True, "execution_error": None,
+        "test_runs": ['{"success": true}'],
         "file_changes": file_changes(before, snapshot_file_hashes(workspace)),
     }
     (run_dir / "run.json").write_text(json.dumps(report), encoding="utf-8")
@@ -99,6 +100,57 @@ def test_recovery_requires_first_failure_and_nonempty_allowed_change() -> None:
     report["test_runs"] = ['{"success": false}', '{"success": true}']
     report["file_changes"] = file_changes({"row.py": "old"}, {"row.py": "old"})
     assert _assess_model_result(task, report)["task_success"] is False
+
+
+def test_evaluator_failure_cannot_count_as_recovery_success_or_model_failure() -> None:
+    import json
+
+    from evals.formal_runner import _assess_model_result
+    from evals.formal_task_manifest import load_manifest
+    from harness.file_scope import file_changes
+
+    task = next(item for item in load_manifest() if item.task_id == "real-recovery-csv-row")
+    report = {
+        "completed": True, "tests_passed": True, "execution_error": None,
+        "test_runs": [json.dumps({"success": False, "failure_class": "evaluator"}), json.dumps({"success": True})],
+        "file_changes": file_changes({"row.py": "old"}, {"row.py": "new"}),
+    }
+    result = _assess_model_result(task, report)
+    assert result["first_test_failed"] is True
+    assert result["task_success"] is None
+    assert result["evaluation_status"] == "evaluator_failure"
+    report["tests_passed"] = False
+    assert _assess_model_result(task, report)["task_success"] is None
+
+
+def test_baseline_evaluator_failure_is_indeterminate() -> None:
+    from evals.formal_runner import _assess_model_result
+    from evals.formal_task_manifest import load_manifest
+
+    task = next(item for item in load_manifest() if item.task_id == "calculator-add-floats")
+    report = {"completed": True, "tests_passed": False, "execution_error": None,
+              "test_runs": ['{"success": false, "failure_class": "evaluator"}']}
+    result = _assess_model_result(task, report)
+    assert result["task_success"] is None
+    assert result["evaluation_status"] == "evaluator_failure"
+
+
+def test_formal_result_requires_complete_consistent_test_evidence() -> None:
+    from evals.formal_runner import _assess_model_result
+    from evals.formal_task_manifest import load_manifest
+    from harness.file_scope import file_changes
+
+    task = next(item for item in load_manifest() if item.task_id == "real-recovery-csv-row")
+    report = {"completed": True, "execution_error": None, "tests_passed": True,
+              "file_changes": file_changes({"row.py": "old"}, {"row.py": "new"})}
+    for runs in (["{bad", '{"success": true}'],
+                 ['{"success": false}', '{"success": true}', "bad"],
+                 ['{"success": false}', "bad", '{"success": true}'], [],
+                 ['{"success": false}', '{"success": false}']):
+        report["test_runs"] = runs
+        result = _assess_model_result(task, report)
+        assert result["task_success"] is None
+        assert result["evaluation_status"] == "incomplete_test_evidence"
 
 
 def test_model_task_reports_estimate_separately_from_unknown_actual_cost(

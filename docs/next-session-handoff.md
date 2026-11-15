@@ -349,3 +349,33 @@ usage 使用 LangChain 模型回调，优先标准 `usage_metadata`，回退 pro
 可以直接把下面这句话发给下一个对话：
 
 > 请先阅读 docs/next-session-handoff.md。我们在 D:/langgraph_learning/agent-harness-lab 上做 Agent Harness 学习实验。当前已推送 Checkpoint v1/v2、run.v1 产物 schema、架构源码笔记和 30 任务 train/holdout manifest。下一步先说明实验目的、失败模式、控制变量、成功标准和资源使用；少于 10 次真实模型调用按当前授权规则执行，10 次及以上先询问。
+
+## 28. 回归学习主线（2026-11-15）
+
+用户要求按原学习计划推进，不再穿插小练习或扩展额外环境任务。保留 `docs/holdout-v2-protocol-draft.md` 的评测设计草案；此前偏离主线且未接入现有 runner 的冻结工具及其配套测试、文档已清理。已有评测报告和真实运行记录保留。
+
+`evals/evaluator_isolation_experiment.py` 和 `docs/evaluator-isolation-experiment-v1.md` 保留一个离线观察：当前 pytest 执行的工作区代码在本机权限允许时可以读取工作区外的模拟标记，并经测试输出返回。这不构成已验证的安全隔离；不因此改变当前学习计划。
+
+用户要求回归原学习计划，不增加题外实验；当前只做 Windows 本机可完成的事项。已完成计划 B 的环境停止与受控准备复盘，见 `docs/environment-stop-and-preparation-review-v1.md`：读取两次历史真实运行的原始结果并运行相关离线回归 `7 passed`，没有重复调用模型。两个历史 fixture 不同，不构成严格配对对照；旧 Recovery 事件分类缺陷仍按历史事实说明。其他环境的任务暂缓。
+
+用户再次强调按原计划继续，不要反复讨论运行环境。阶段 B 审查发现 `classify_failure` 会先把结构化环境或依赖冲突输出中的 `unavailable` 识别为 transient，导致不必要的工具重试；已修为明确结构化类别优先，并添加字符串、ToolMessage 和真实依赖 fixture 的回归。相关回归 `40 passed`，全量离线 `136 passed, 1 skipped`；没有调用模型或改写历史结果。详见 `docs/recovery-classification-priority-v1.md`。下一步按阶段 B 核查剩余失败分类和证据边界，评估是否有必要开展多包传递依赖实验，再进入阶段 C 的正式评测基线；不提前开始阶段 E。
+
+后续清理了未接入主线的冻结工具及配套测试、文档，全量回归 `108 passed`。继续阶段 B 时修复 Policy 预算耗尽消息被 Recovery 误记为 `policy` 的问题：现在对应消息分类为 `budget`，普通 Policy 拒绝仍为 `policy`，均不重试。Fake Model Agent 图和相关离线回归 `34 passed`，修复后全量回归 `109 passed`；分类依赖当前固定消息文本，没有调用模型或重算历史数据。
+
+进一步修复结构化测试结果被输出关键词误判为 transient：`success=true` 的结果不再因为包含 `timeout` 自动重试；`failure_class=test` 的失败不因关键词重试，仍归为现有 `tool_error`；工具消息状态为 error 不会被成功字段掩盖。未明确标记业务测试失败的超时结果保留既有重试行为。相关离线回归 `50 passed`，全量 `116 passed`，没有调用模型。详情见 `docs/recovery-classification-priority-v1.md`。
+
+阶段 B 随后区分 Recovery 评测器异常：隐藏测试 runner 将 pytest 非 1 的非零退出及启动失败标为 `evaluator`；Recovery 不自动重试该明确分类；formal runner 观察到此标记时记录 `evaluation_status=evaluator_failure`、`task_success=null`。这不单独确定故障责任，旧记录、Baseline 测试工具及旧报告聚合器未回填或改动。注入和真实缺失评测文件检查通过，相关回归 `63 passed`，全量离线 `125 passed`；未调用模型。详情见 `docs/recovery-classification-priority-v1.md`。
+
+随后将同一边界扩展到 Baseline 和汇总：pytest 退出码 1 标记 `test`，其他非零退出及启动失败标记 `evaluator`；明确评测异常的尝试在汇总中记为 `evaluator_error`，计入总数但排除有效分母；正式矩阵单独显示该类异常，formal 判定为 `task_success=null`。修复前复现 `11 failed, 22 passed`，修复后相关回归 `33 passed`、全量 `141 passed`；全量测试启动后补充矩阵显示，随后汇总及矩阵专项 `13 passed`。未调用模型或重算历史报告。评测异常不能单凭分类确定责任，未标记、损坏或缺失记录及超时仍有归因限制。继续阶段 B 的证据边界核查，再按原计划进入阶段 C，不提前开展优化。
+
+继续核查发现 Recovery 矩阵和重复运行汇总的 `recovered_after_failure` 实际仅比较首次和最终测试，不检查有效生产修改范围。现保留该兼容字段，但新报告明确标为测试变化的观察，不等于正式 Recovery 成功，也不能证明 Middleware 自动重试；旧矩阵的 20 次不得单独当成正式成功数。两个汇总保留测试记录位置，明确评测异常或记录缺失/损坏时将该观察标为未知并分别计数。历史报告未记录未知数时矩阵显示“历史汇总未记录”。修复前专项 `3 failed, 4 passed`，修复后全量 `149 passed`；全量运行启动后调整报告显示和旧报告渲染兼容，相关专项随后 `20 passed`。未调用模型或改写历史报告。详情见 `docs/recovery-classification-priority-v1.md`。
+
+用户决定把上游开源贡献放到后面，当前继续精进本项目。已评估多包传递依赖实验：现有单包实验覆盖阶段 B 当前的受控停止和准备边界，暂不新增多包实验；不声称已验证依赖图冲突或通用版本求解。取舍见 `docs/environment-stop-and-preparation-review-v1.md`。继续核对阶段 B 的剩余交付和证据限制，再按计划进入阶段 C；本次评估只阅读和更新文档，没有模型调用。
+
+用户要求核查交付，现已逐项审计阶段 B，结果见 `docs/agent-harness-learning-plan.md` 的“阶段 B 交付核查”。专项离线回归 `101 passed`，但阶段 B 尚未全部完成：Baseline 对坏测试 JSON 可在保存前报错；Recovery 解析器跳过坏记录后可能把先前通过当成最终通过。使用首次失败、第二次通过、末次损坏的离线记录，已复现 `tests_passed=true`、`task_success=true`。其余缺口包括失败类别未完全分离、schema 归一化不等于完整校验、运行版本与测试命令未完整记录，以及两种实际 Middleware 组合下的重试和 Policy 边界尚需验证。先处理测试证据完整性，再按审计顺序处理其他缺口；本次没有改运行代码、调用模型或重写历史产物。
+
+随后修复测试证据完整性：Baseline 和 Recovery 保存原始测试消息及 `test_evidence_status`，末次损坏不会沿用之前的通过；formal 独立检查每条记录与末次状态，不完整或矛盾时对正常结束的任务输出 `evaluation_status=incomplete_test_evidence`、`task_success=null`，明确 evaluator 分类优先。新的 Baseline 汇总将此类尝试留在总数、排除有效分母；正式矩阵单独列示。Recovery 的评测不完整也不标为环境恢复。修复前复现 `8 failed, 22 passed`，修复后相关离线回归 `63 passed`、全量 `158 passed`；未调用模型或重算历史报告。历史 Baseline 汇总未标记记录继续旧口径，正式 runner 对提供的原始记录会重新检查。详见 `docs/run-artifact-schema-v1.md`。下一步验证两种实际 Middleware 顺序下 Policy 和重试/预算的边界，再处理复现元数据。
+
+随后核查实际 Middleware 顺序：Baseline 原 `[policy, recovery]` 在自动重试时不再经过 Policy，预算为 1 时仍执行工具两次；Recovery runner 的 `[recovery, policy]` 正确检查重试。Baseline 已调整为同样顺序，Policy 对要求基线测试的工具抛异常场景补记首次放行事件。两个真实 runner 的离线 Agent 图覆盖预算 1/2、禁止工具、超时返回与抛异常，`12 passed`；相关 Policy、Recovery、依赖和产物回归 `73 passed`，全量离线回归 `170 passed`。顺序调用证据不能证明并发或任意 Middleware 组合，工具报错前可能已有副作用；未调用模型或改写历史记录。详情见 `docs/recovery-integration.md`。下一步处理运行复现元数据。
+
+随后为新的 Baseline 和 Recovery 运行添加 `reproducibility.v1`，记录起始任务文本、workspace 和 Recovery evaluator 的内容指纹、可用的 Git HEAD/工作区状态、模型标识、配置的测试命令与 Python 版本。Git 或 evaluator 不可读时为未知；Git HEAD 不包含未提交内容，状态不覆盖忽略文件，指纹无法还原任务或固定全部依赖，采样参数和服务端版本仍未知。测试命令只表示配置，不证明实际执行。专项离线回归 `61 passed`，全量 `171 passed`；全量启动后补充 evaluator 哈希和密钥不落盘断言，针对性复测 `2 passed`。未调用真实模型或回填历史记录。详见 `docs/run-artifact-schema-v1.md`。

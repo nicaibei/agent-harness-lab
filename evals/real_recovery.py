@@ -35,6 +35,8 @@ from harness.checkpoint import replay_events, summarize_checkpoints
 from harness.file_scope import file_changes, snapshot_file_hashes
 from harness.policy import PolicyMiddleware
 from harness.recovery import RecoveryMiddleware
+from harness.reproducibility import capture_reproducibility
+from harness.test_evidence import summarize_test_evidence
 from harness.usage import ModelUsageRecorder
 
 
@@ -288,6 +290,10 @@ RECOVERY_CASES = {
 }
 
 
+def _hidden_test_command(hidden_tests: Path) -> list[str]:
+    return [sys.executable, "-m", "pytest", "-q", str(hidden_tests)]
+
+
 def _run_hidden_tests(
     workspace: Path,
     hidden_tests: Path,
@@ -307,7 +313,7 @@ def _run_hidden_tests(
     )
     try:
         result = subprocess.run(
-            [sys.executable, "-m", "pytest", "-q", str(hidden_tests)],
+            _hidden_test_command(hidden_tests),
             cwd=workspace,
             capture_output=True,
             text=True,
@@ -318,11 +324,18 @@ def _run_hidden_tests(
     except subprocess.TimeoutExpired:
         return {"success": False, "exit_code": 124, "output": "Hidden tests timed out after 120 seconds."}
     except OSError as error:
-        return {"success": False, "exit_code": 127, "output": f"Could not start pytest: {error}"}
+        return {
+            "success": False,
+            "exit_code": 127,
+            "output": f"Could not start pytest: {error}",
+            "failure_class": "evaluator",
+        }
     output = "\n".join(part for part in (result.stdout.strip(), result.stderr.strip()) if part)
     failure_class = None
     if result.returncode != 0:
-        if "DEPENDENCY_CONFLICT:" in output:
+        if result.returncode != 1:
+            failure_class = "evaluator"
+        elif "DEPENDENCY_CONFLICT:" in output:
             failure_class = "dependency_conflict"
         elif "ENVIRONMENT_FAILURE:" in output:
             failure_class = "environment"
@@ -528,6 +541,11 @@ def run_recovery_task(
     shutil.copytree(source, workspace, ignore=COPY_IGNORE)
     before = _snapshot_files(workspace)
     before_hashes = snapshot_file_hashes(workspace)
+    reproducibility = capture_reproducibility(
+        REPOSITORY_ROOT, task_id=case.task_id, issue=case.issue, initial_files=before_hashes,
+        model=model_name, test_argv=_hidden_test_command(hidden_tests), workspace=workspace,
+        evaluator=hidden_tests,
+    )
     _record_event(events, "workspace_created", workspace=str(workspace), file_count=len(before))
 
     def record_recovery_event(recovery_event: dict[str, Any]) -> None:
@@ -627,7 +645,8 @@ def run_recovery_task(
         test_runs,
         on_error=lambda details: _record_event(events, "test_result_parse_error", **details),
     )
-    tests_passed = bool(parsed_test_runs and parsed_test_runs[-1].get("success"))
+    evidence = summarize_test_evidence(test_runs)
+    tests_passed = evidence["last_test_passed"] is True
     failure_classes = [
         result.get("failure_class")
         for result in parsed_test_runs
@@ -639,7 +658,9 @@ def run_recovery_task(
         and not environment_prepared
         and not diff
     )
-    if environment_prepared and tests_passed:
+    if not evidence["test_records_complete"] or evidence["evaluation_status"] == "evaluator_failure":
+        outcome = "evaluation_incomplete"
+    elif environment_prepared and tests_passed:
         outcome = "environment_recovered"
     elif environment_prepared:
         outcome = "environment_preparation_failed"
@@ -675,11 +696,13 @@ def run_recovery_task(
         "workspace": str(workspace),
         "file_changes": changes,
         "model_usage": usage.summary(),
+        "reproducibility": reproducibility,
         "hidden_evaluator": str(hidden_tests),
         "final_response": final_response,
         "execution_error": execution_error,
         "completed": completed,
         "tests_passed": tests_passed,
+        "test_evidence_status": "complete" if evidence["test_records_complete"] else "incomplete",
         "outcome": outcome,
         "environment_blocked": environment_blocked,
         "environment_prepared": environment_prepared,

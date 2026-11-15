@@ -1,11 +1,12 @@
 """Exercise persisted usage and file evidence through real offline Agent graphs."""
 
 import json
+import hashlib
 from pathlib import Path
 
 import pytest
 from langchain_core.callbacks import CallbackManagerForLLMRun
-from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langchain_core.outputs import ChatResult
 
 from agent_app import baseline
@@ -59,6 +60,19 @@ def test_formal_recovery_persists_partial_usage_and_automatic_scope(
     monkeypatch.setattr(real_recovery, "ChatOpenAI", lambda **kwargs: BoundFakeChatModel(responses=responses))
     result = run_model_task("real-recovery-csv-row")
     report = json.loads(Path(result["run_artifact"]).read_text(encoding="utf-8"))
+    metadata = report["reproducibility"]
+    assert metadata["task"]["issue_sha256"]
+    assert metadata["task"]["initial_workspace_sha256"]
+    assert metadata["task"]["evaluator_sha256"]
+    assert metadata["task"]["evaluator_sha256"] == hashlib.sha256(
+        Path(report["hidden_evaluator"]).read_bytes()
+    ).hexdigest()
+    assert metadata["test_command"]["argv"][1:4] == ["-m", "pytest", "-q"]
+    assert metadata["test_command"]["argv"][-1] == report["hidden_evaluator"]
+    assert metadata["model"]["name"] == "fake-offline"
+    assert metadata["model"]["sampling_parameters"] is None
+    assert metadata["source"]["worktree_dirty"] in (True, False, None)
+    assert "offline-placeholder" not in json.dumps(metadata)
     assert result["task_success"] is True
     assert result["first_test_failed"] is True
     assert result["changed_files"] == ["row.py"]
@@ -86,6 +100,11 @@ def test_baseline_uses_callback_collector_and_persists_hashes(
     monkeypatch.setattr(baseline, "ChatOpenAI", lambda **kwargs: BoundFakeChatModel(responses=responses))
     result = run_model_task("calculator-multiply")
     report = json.loads(Path(result["run_artifact"]).read_text(encoding="utf-8"))
+    metadata = report["reproducibility"]
+    assert metadata["task"]["initial_workspace_sha256"]
+    assert metadata["task"]["evaluator_sha256"] is None
+    assert metadata["test_command"]["argv"][1:] == ["-m", "pytest", "-q"]
+    assert metadata["test_command"]["cwd"] == report["workspace"]
     assert result["task_success"] is True
     assert result["changed_files"] == ["calculator.py"]
     assert report["file_changes"]["before"]["calculator.py"] != report["file_changes"]["after"]["calculator.py"]
@@ -110,3 +129,32 @@ def test_runner_retains_prior_usage_after_later_model_failure(
     assert report["model_usage"]["model_errors"] == 1
     assert report["model_usage"]["token_usage_status"] == "partial"
     assert report["model_usage"]["observed_tokens"]["total_tokens"] == 5
+
+
+@pytest.mark.parametrize("runner", ["baseline", "recovery"])
+@pytest.mark.parametrize("bad_result", ["not-json", "[]", '{"success": "true"}'])
+def test_runner_saves_incomplete_test_history_without_stale_pass(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runner: str, bad_result: str,
+) -> None:
+    from types import SimpleNamespace
+
+    _offline_settings(monkeypatch)
+    module = baseline if runner == "baseline" else real_recovery
+    monkeypatch.setattr(module, "RUNS_ROOT" if runner == "baseline" else "RECOVERY_RUNS_ROOT", tmp_path)
+    messages = [
+        ToolMessage(content=value, name="run_tests", tool_call_id=str(index))
+        for index, value in enumerate(['{"success": false}', '{"success": true}', bad_result])
+    ]
+    monkeypatch.setattr(module, "ChatOpenAI", lambda **kwargs: object())
+    monkeypatch.setattr(module, "create_deep_agent", lambda **kwargs: SimpleNamespace(
+        invoke=lambda *args, **kwargs: {"messages": messages},
+    ))
+    run_dir = (baseline.run_task("offline", baseline.DEFAULT_PROJECT, task_id="calculator-add-floats")
+               if runner == "baseline" else real_recovery.run_recovery_task("csv-row"))
+    report = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    assert report["test_runs"] == [message.content for message in messages]
+    assert report["tests_passed"] is False
+    assert report["test_evidence_status"] == "incomplete"
+    if runner == "recovery":
+        assert report["outcome"] == "evaluation_incomplete"
+    assert (run_dir / "diff.patch").is_file()

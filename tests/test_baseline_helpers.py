@@ -1,6 +1,7 @@
 """Tests for deterministic baseline behavior that does not require an API key."""
 
 import json
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -8,10 +9,39 @@ import pytest
 from agent_app.baseline import (
     DEFAULT_PROJECT,
     _build_diff,
+    _create_test_tool,
     _save_run_artifacts,
     _snapshot_files,
     run_task,
 )
+
+
+@pytest.mark.parametrize("exit_code, failure_class", [(0, None), (1, "test"), (2, "evaluator"), (3, "evaluator"), (4, "evaluator"), (5, "evaluator")])
+def test_test_tool_classifies_pytest_exit_codes(tmp_path, monkeypatch, exit_code, failure_class) -> None:
+    monkeypatch.setattr(
+        "agent_app.baseline.subprocess.run",
+        lambda *args, **kwargs: subprocess.CompletedProcess(args[0], exit_code, "output", ""),
+    )
+    result = json.loads(_create_test_tool(tmp_path).invoke({}))
+    assert result["success"] is (exit_code == 0)
+    assert result.get("failure_class") == failure_class
+
+
+def test_test_tool_classifies_start_failure_and_preserves_timeout(tmp_path, monkeypatch) -> None:
+    def fail(*args, **kwargs):
+        raise OSError("cannot start")
+
+    monkeypatch.setattr("agent_app.baseline.subprocess.run", fail)
+    result = json.loads(_create_test_tool(tmp_path).invoke({}))
+    assert result["exit_code"] == 127
+    assert result["failure_class"] == "evaluator"
+
+    def timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired(args[0], 120)
+
+    monkeypatch.setattr("agent_app.baseline.subprocess.run", timeout)
+    result = json.loads(_create_test_tool(tmp_path).invoke({}))
+    assert result == {"success": False, "exit_code": 124, "output": "Tests timed out after 120 seconds."}
 
 
 def test_snapshot_and_diff_report_changed_created_and_deleted_files(tmp_path: Path) -> None:

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from evals.recovery_report import build_report, write_report
+from evals.recovery_report import build_report, render_markdown, write_report
 
 
 def _write_run(root: Path, name: str, first: bool, last: bool) -> None:
@@ -56,3 +56,26 @@ def test_recovery_report_writes_artifacts(tmp_path: Path) -> None:
     assert json_path.is_file()
     assert markdown_path.is_file()
     assert "Real Recovery" in markdown_path.read_text(encoding="utf-8")
+
+
+def test_recovery_report_does_not_treat_uncertain_records_as_recovery(tmp_path: Path) -> None:
+    _write_run(tmp_path, "evaluator", False, True)
+    _write_run(tmp_path, "malformed", False, True)
+    for name, records in {
+        "evaluator": [{"success": False, "failure_class": "evaluator"}, '{"success": true}'],
+        "malformed": ["{broken", '{"success": false}', '{"success": true}'],
+    }.items():
+        path = tmp_path / name / "run.json"
+        artifact = json.loads(path.read_text(encoding="utf-8"))
+        artifact["test_runs"] = records
+        path.write_text(json.dumps(artifact), encoding="utf-8")
+
+    report = build_report(tmp_path)
+    by_id = {run["run_id"]: run for run in report["runs"]}
+    assert by_id["evaluator"]["recovered_after_failure"] is None
+    assert by_id["evaluator"]["evaluation_status"] == "evaluator_failure"
+    assert by_id["malformed"]["first_test_passed"] is None
+    assert by_id["malformed"]["recovered_after_failure"] is None
+    assert report["recovered_after_failure"] == 0
+    assert report["transition_unknown_runs"] == 2
+    assert "不等于正式 Recovery 成功" in render_markdown(report)

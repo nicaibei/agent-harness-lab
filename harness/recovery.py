@@ -16,6 +16,7 @@ FailureCategory = Literal[
     "transient",
     "environment",
     "dependency_conflict",
+    "evaluator",
     "policy",
     "budget",
     "tool_error",
@@ -29,8 +30,6 @@ def classify_failure(value: object) -> FailureCategory | None:
     if isinstance(value, str):
         raw_text = value
         text = raw_text[:500].casefold()
-        if any(marker in text for marker in _TRANSIENT_MARKERS):
-            return "transient"
         try:
             payload = json.loads(raw_text)
         except json.JSONDecodeError:
@@ -38,20 +37,21 @@ def classify_failure(value: object) -> FailureCategory | None:
         if isinstance(payload, dict) and payload.get("failure_class") in {
             "environment",
             "dependency_conflict",
+            "evaluator",
         }:
             return payload["failure_class"]
+        if isinstance(payload, dict) and payload.get("success") is True:
+            return None
+        if isinstance(payload, dict) and payload.get("success") is False and payload.get("failure_class") == "test":
+            return "tool_error"
+        if any(marker in text for marker in _TRANSIENT_MARKERS):
+            return "transient"
         if isinstance(payload, dict) and payload.get("success") is False:
             return "tool_error"
         return None
     if isinstance(value, ToolMessage):
         raw_text = value.content if isinstance(value.content, str) else _message_text(value.content)
         text = raw_text[:500].casefold()
-        if "policy denied" in text:
-            return "policy"
-        if "budget exhausted" in text:
-            return "budget"
-        if any(marker in text for marker in _TRANSIENT_MARKERS):
-            return "transient"
         try:
             payload = json.loads(raw_text)
         except json.JSONDecodeError:
@@ -59,8 +59,21 @@ def classify_failure(value: object) -> FailureCategory | None:
         if isinstance(payload, dict) and payload.get("failure_class") in {
             "environment",
             "dependency_conflict",
+            "evaluator",
         }:
             return payload["failure_class"]
+        if isinstance(payload, dict) and payload.get("success") is True:
+            return "tool_error" if value.status == "error" else None
+        if isinstance(payload, dict) and payload.get("success") is False and payload.get("failure_class") == "test":
+            return "tool_error"
+        if text.strip() == "policy denied tool call: tool call budget exhausted.":
+            return "budget"
+        if "policy denied" in text:
+            return "policy"
+        if "budget exhausted" in text:
+            return "budget"
+        if any(marker in text for marker in _TRANSIENT_MARKERS):
+            return "transient"
         if isinstance(payload, dict) and payload.get("success") is False:
             return "tool_error"
         if value.status != "error":

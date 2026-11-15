@@ -12,6 +12,7 @@ from langchain_core.messages import ToolMessage
 from evals.real_recovery import (
     DEPENDENCY_HIDDEN_TESTS,
     DEPENDENCY_PROJECT,
+    _create_hidden_test_tool,
     _run_hidden_tests,
 )
 from harness.policy import PolicyMiddleware
@@ -121,3 +122,29 @@ def test_recovery_records_environment_failure_around_policy() -> None:
         event["event"] == "recovery_failure" and event["category"] == "environment"
         for event in recovery_events
     )
+
+
+def test_actual_missing_dependency_does_not_consume_a_second_test_attempt(tmp_path: Path) -> None:
+    workspace = tmp_path / "missing-dependency"
+    _copy_fixture(DEPENDENCY_PROJECT, workspace)
+    test_tool = _create_hidden_test_tool(workspace, DEPENDENCY_HIDDEN_TESTS)
+    policy = PolicyMiddleware(require_baseline_test=True, stop_on_environment_failure=True)
+    events: list[dict[str, Any]] = []
+    recovery = RecoveryMiddleware(on_event=events.append)
+    attempts = 0
+
+    def run_tool(request: Any) -> ToolMessage:
+        nonlocal attempts
+        attempts += 1
+        return ToolMessage(content=test_tool.invoke({}), name="run_tests", tool_call_id="test-call")
+
+    result = recovery.wrap_tool_call(
+        _request("run_tests", {}),
+        lambda request: policy.wrap_tool_call(request, run_tool),
+    )
+    assert isinstance(result, ToolMessage)
+    assert json.loads(result.content)["failure_class"] == "environment"
+    assert policy.environment_failure_detected is True
+    assert attempts == 1
+    assert any(event["event"] == "recovery_failure" and event["category"] == "environment" for event in events)
+    assert not any(event["event"] == "recovery_retry" for event in events)

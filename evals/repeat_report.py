@@ -10,34 +10,20 @@ from pathlib import Path
 from statistics import mean
 from typing import Any
 
-
-def _parse_tests(report: Mapping[str, Any]) -> list[dict[str, Any]]:
-    """Parse saved test-tool results from a run report."""
-    tests: list[dict[str, Any]] = []
-    for value in report.get("test_runs", []):
-        if not isinstance(value, str):
-            continue
-        try:
-            parsed = json.loads(value)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(parsed, dict):
-            tests.append(parsed)
-    return tests
-
+from evals.test_evidence import summarize_test_evidence
 
 def _summarize(path: Path) -> dict[str, Any]:
     """Extract comparable metrics from one run artifact."""
     report = json.loads(path.read_text(encoding="utf-8"))
-    tests = _parse_tests(report)
+    evidence = summarize_test_evidence(report.get("test_runs"))
     events = report.get("events", [])
     return {
         "run_id": report.get("run_id", path.parent.name),
-        "first_test_passed": tests[0].get("success") if tests else None,
-        "last_test_passed": tests[-1].get("success") if tests else None,
-        "recovered_after_failure": bool(
-            tests and tests[0].get("success") is False and tests[-1].get("success") is True
-        ),
+        "first_test_passed": evidence["first_test_passed"],
+        "last_test_passed": evidence["last_test_passed"],
+        "recovered_after_failure": evidence["recovered_after_failure"],
+        "evaluation_status": evidence["evaluation_status"],
+        "test_records_complete": evidence["test_records_complete"],
         "completed": report.get("completed"),
         "tests_passed": report.get("tests_passed"),
         "diff_chars": len(report.get("diff", "")),
@@ -76,7 +62,9 @@ def build_report(runs_dir: Path, task_id: str) -> dict[str, Any]:
         "run_count": len(runs),
         "final_successes": sum(run["tests_passed"] is True for run in runs),
         "first_test_failures": sum(run["first_test_passed"] is False for run in runs),
-        "recovered_after_failure": sum(run["recovered_after_failure"] for run in runs),
+        "recovered_after_failure": sum(run["recovered_after_failure"] is True for run in runs),
+        "transition_unknown_runs": sum(run["recovered_after_failure"] is None for run in runs),
+        "evaluator_failure_runs": sum(run["evaluation_status"] == "evaluator_failure" for run in runs),
         "diff_chars": {"min": min(diff_sizes), "max": max(diff_sizes), "mean": mean(diff_sizes)},
         "exploration_errors": sum(run["exploration_errors"] for run in runs),
         "runs": runs,
@@ -91,11 +79,13 @@ def render_markdown(report: Mapping[str, Any]) -> str:
         f"- 运行次数：{report['run_count']}",
         f"- 最终通过：{report['final_successes']}",
         f"- 首次测试失败：{report['first_test_failures']}",
-        f"- 失败后恢复：{report['recovered_after_failure']}",
+        f"- 首次失败、最终通过的观察：{report['recovered_after_failure']}",
+        f"- 测试变化无法判断：{report.get('transition_unknown_runs', '未记录')}；其中明确评测异常：{report.get('evaluator_failure_runs', '未记录')}",
+        "- 此观察未核验有效生产修改，不等于正式 Recovery 成功，也不证明中间件自动重试。",
         f"- diff 字符数：{report['diff_chars']['min']} - {report['diff_chars']['max']}，平均 {report['diff_chars']['mean']:.1f}",
         f"- 探索工具错误：{report['exploration_errors']}",
         "",
-        "| run_id | 首次测试 | 最终测试 | 失败后恢复 | diff 字符数 | Policy 拒绝 | 探索错误 |",
+        "| run_id | 首次测试 | 最终测试 | 首次失败后通过 | diff 字符数 | Policy 拒绝 | 探索错误 |",
         "| --- | --- | --- | --- | ---: | ---: | ---: |",
     ]
     for run in report["runs"]:
