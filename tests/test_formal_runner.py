@@ -153,6 +153,17 @@ def test_formal_result_requires_complete_consistent_test_evidence() -> None:
         assert result["evaluation_status"] == "incomplete_test_evidence"
 
 
+def test_formal_result_rejects_malformed_versioned_artifact() -> None:
+    from evals.formal_runner import _assess_model_result
+    from evals.formal_task_manifest import load_manifest
+
+    task = next(item for item in load_manifest() if item.task_id == "real-recovery-csv-row")
+    result = _assess_model_result(task, {"schema_version": "run.v1", "completed": True,
+                                         "tests_passed": True})
+    assert result["task_success"] is None
+    assert result["evaluation_status"] == "invalid_run_artifact"
+
+
 def test_model_task_reports_estimate_separately_from_unknown_actual_cost(
     tmp_path, monkeypatch,
 ) -> None:

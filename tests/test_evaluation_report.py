@@ -85,6 +85,12 @@ def test_inconsistent_new_test_evidence_is_excluded() -> None:
     assert classify_run(report) == "incomplete_test_evidence"
 
 
+def test_malformed_versioned_run_is_an_invalid_artifact() -> None:
+    report = {"schema_version": "run.v1", "run_id": "a", "task_id": "t",
+              "completed": True, "tests_passed": True}
+    assert classify_run(report) == "invalid_artifact"
+
+
 def test_build_report_keeps_all_attempts_and_selects_latest_valid(tmp_path: Path) -> None:
     _write_run(tmp_path, "run-01", finished_at="2026-11-06T00:00:01+00:00")
     _write_run(

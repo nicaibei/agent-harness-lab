@@ -26,13 +26,13 @@ from langgraph.checkpoint.memory import InMemorySaver
 from agent_app.baseline import (
     COPY_IGNORE,
     REPOSITORY_ROOT,
+    _capture_workspace,
     _build_diff,
     _record_event,
     _save_run_artifacts,
-    _snapshot_files,
 )
 from harness.checkpoint import replay_events, summarize_checkpoints
-from harness.file_scope import file_changes, snapshot_file_hashes
+from harness.file_scope import file_changes
 from harness.policy import PolicyMiddleware
 from harness.recovery import RecoveryMiddleware
 from harness.reproducibility import capture_reproducibility
@@ -538,15 +538,22 @@ def run_recovery_task(
     workspace.parent.mkdir(parents=True, exist_ok=False)
     events: list[dict[str, Any]] = []
     _record_event(events, "run_started", run_id=run_id, task_id=case.task_id)
-    shutil.copytree(source, workspace, ignore=COPY_IGNORE)
-    before = _snapshot_files(workspace)
-    before_hashes = snapshot_file_hashes(workspace)
+    execution_error = None
+    try:
+        shutil.copytree(source, workspace, ignore=COPY_IGNORE)
+    except OSError as error:
+        execution_error = f"Workspace setup failed: {type(error).__name__}: {error}"
+        _record_event(events, "workspace_setup_error", error=execution_error)
+    before, before_hashes, initial_snapshot_errors = _capture_workspace(workspace)
+    for error in initial_snapshot_errors:
+        _record_event(events, "workspace_snapshot_error", stage="before", **error)
     reproducibility = capture_reproducibility(
         REPOSITORY_ROOT, task_id=case.task_id, issue=case.issue, initial_files=before_hashes,
         model=model_name, test_argv=_hidden_test_command(hidden_tests), workspace=workspace,
         evaluator=hidden_tests,
     )
-    _record_event(events, "workspace_created", workspace=str(workspace), file_count=len(before))
+    _record_event(events, "workspace_created", workspace=str(workspace),
+                  file_count=len(before) if before is not None else None)
 
     def record_recovery_event(recovery_event: dict[str, Any]) -> None:
         event_name = recovery_event.get("event", "recovery_event")
@@ -601,39 +608,38 @@ def run_recovery_task(
             )
         )
 
-    agent = create_deep_agent(
-        model=ChatOpenAI(
-            model=model_name,
-            api_key=api_key,
-            base_url=os.environ.get(BASE_URL_ENV, DEFAULT_BASE_URL),
-        ),
-        backend=FilesystemBackend(root_dir=workspace, virtual_mode=True),
-        tools=tools,
-        middleware=[recovery, policy],
-        checkpointer=checkpointer,
-        system_prompt=(
-            "You are a careful coding agent working in a disposable project. "
-            "Only edit implementation files in the workspace. The evaluator tests "
-            "are external and cannot be edited."
-        ),
-    )
     base_url = os.environ.get(BASE_URL_ENV, DEFAULT_BASE_URL)
-    _record_event(events, "agent_started", model=model_name, base_url=base_url)
-    execution_error = None
+    response: dict[str, Any] = {}
     try:
+        if execution_error is not None:
+            raise RuntimeError(execution_error)
+        agent = create_deep_agent(
+            model=ChatOpenAI(model=model_name, api_key=api_key, base_url=base_url),
+            backend=FilesystemBackend(root_dir=workspace, virtual_mode=True),
+            tools=tools, middleware=[recovery, policy], checkpointer=checkpointer,
+            system_prompt=(
+                "You are a careful coding agent working in a disposable project. "
+                "Only edit implementation files in the workspace. The evaluator tests "
+                "are external and cannot be edited."
+            ),
+        )
+        _record_event(events, "agent_started", model=model_name, base_url=base_url)
         response = agent.invoke({"messages": [HumanMessage(content=_task_prompt(case))]}, config=run_config)
     except Exception as error:  # noqa: BLE001 - retain the real experiment trace
         response = {}
         execution_error = f"{type(error).__name__}: {error}"
         _record_event(events, "agent_error", error=execution_error)
 
-    after = _snapshot_files(workspace) if workspace.is_dir() else before
-    try:
-        changes = file_changes(before_hashes, snapshot_file_hashes(workspace))
-    except OSError as error:
-        changes = {"schema_version": "file-changes.v1", "status": "unavailable"}
-        execution_error = execution_error or f"File snapshot failed: {error}"
-    diff = _build_diff(before, after)
+    after, after_hashes, final_snapshot_errors = _capture_workspace(workspace)
+    for error in final_snapshot_errors:
+        _record_event(events, "workspace_snapshot_error", stage="after", **error)
+    changes = (
+        file_changes(before_hashes, after_hashes)
+        if before_hashes is not None and after_hashes is not None
+        else {"schema_version": "file-changes.v1", "status": "unavailable"}
+    )
+    diff_status = "complete" if before is not None and after is not None else "unavailable"
+    diff = _build_diff(before, after) if diff_status == "complete" else ""
     messages = response.get("messages", [])
     final_response = messages[-1].content if messages else ""
     test_runs = [
@@ -656,9 +662,12 @@ def run_recovery_task(
     environment_blocked = (
         policy.environment_failure_detected
         and not environment_prepared
+        and diff_status == "complete"
         and not diff
     )
-    if not evidence["test_records_complete"] or evidence["evaluation_status"] == "evaluator_failure":
+    if (not evidence["test_records_complete"]
+            or evidence["evaluation_status"] == "evaluator_failure"
+            or diff_status == "unavailable"):
         outcome = "evaluation_incomplete"
     elif environment_prepared and tests_passed:
         outcome = "environment_recovered"
@@ -673,8 +682,12 @@ def run_recovery_task(
     completed = execution_error is None
     _record_event(events, "agent_finished", message_count=len(messages), execution_error=execution_error)
     _record_event(events, "diff_created", changed=bool(diff), characters=len(diff))
-    checkpoint_report = summarize_checkpoints(checkpointer, run_config)
-    _record_event(events, "checkpoint_summary", **checkpoint_report)
+    try:
+        checkpoint_report = summarize_checkpoints(checkpointer, run_config)
+        _record_event(events, "checkpoint_summary", **checkpoint_report)
+    except Exception as error:  # noqa: BLE001 - checkpoint diagnostics must not discard run evidence
+        checkpoint_report = {"status": "unavailable", "error": f"{type(error).__name__}: {error}"}
+        _record_event(events, "checkpoint_summary_error", error=checkpoint_report["error"])
     _record_event(
         events,
         "run_finished",
@@ -695,6 +708,13 @@ def run_recovery_task(
         "source_project": str(source),
         "workspace": str(workspace),
         "file_changes": changes,
+        "workspace_snapshot_status": {
+            "before_text": "complete" if before is not None else "unavailable",
+            "before_hashes": "complete" if before_hashes is not None else "unavailable",
+            "after_text": "complete" if after is not None else "unavailable",
+            "after_hashes": "complete" if after_hashes is not None else "unavailable",
+            "diff": diff_status,
+        },
         "model_usage": usage.summary(),
         "reproducibility": reproducibility,
         "hidden_evaluator": str(hidden_tests),

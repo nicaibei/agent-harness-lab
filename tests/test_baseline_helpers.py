@@ -14,6 +14,33 @@ from agent_app.baseline import (
     _snapshot_files,
     run_task,
 )
+from harness.schema import validate_run_report
+
+
+def _valid_run_report(**overrides):
+    report = {
+        "schema_version": "run.v1",
+        "run_id": "run-1",
+        "task_id": "task-1",
+        "scenario": "baseline",
+        "completed": False,
+        "tests_passed": False,
+        "execution_error": None,
+        "test_runs": [],
+        "diff": "",
+        "events": [],
+        "replay": {"schema_version": "replay.v1"},
+    }
+    report.update(overrides)
+    return report
+
+
+def test_run_schema_validator_reports_missing_and_malformed_fields() -> None:
+    assert validate_run_report(_valid_run_report()) == []
+    invalid = validate_run_report({"schema_version": "run.v1", "completed": "yes", "events": [None]})
+    assert "missing required fields" in invalid[0]
+    assert any("completed" in error for error in invalid)
+    assert any("events[0]" in error for error in invalid)
 
 
 @pytest.mark.parametrize("exit_code, failure_class", [(0, None), (1, "test"), (2, "evaluator"), (3, "evaluator"), (4, "evaluator"), (5, "evaluator")])
@@ -102,7 +129,7 @@ def test_missing_deepseek_model_error_names_environment_variable(
 def test_save_run_artifacts_recreates_a_missing_run_directory(tmp_path: Path) -> None:
     run_dir = tmp_path / "deleted" / "run"
 
-    _save_run_artifacts(run_dir, {"completed": False}, "")
+    _save_run_artifacts(run_dir, _valid_run_report(), "")
 
     assert (run_dir / "diff.patch").read_text(encoding="utf-8") == ""
     assert '"completed": false' in (run_dir / "run.json").read_text(encoding="utf-8")
@@ -113,10 +140,11 @@ def test_save_run_artifacts_preserves_run_events(tmp_path: Path) -> None:
     report = {
         "completed": True,
         "events": [
-            {"event": "run_started", "timestamp": "2026-11-05T00:00:00+00:00"},
-            {"event": "run_finished", "timestamp": "2026-11-05T00:00:01+00:00"},
+            {"schema_version": "event.v1", "event": "run_started", "timestamp": "2026-11-05T00:00:00+00:00"},
+            {"schema_version": "event.v1", "event": "run_finished", "timestamp": "2026-11-05T00:00:01+00:00"},
         ],
     }
+    report = _valid_run_report(**report, replay={"schema_version": "replay.v1"})
 
     _save_run_artifacts(run_dir, report, "diff")
 
@@ -130,7 +158,7 @@ def test_save_run_artifacts_writes_checkpoint_and_replay_reports(tmp_path: Path)
 
     _save_run_artifacts(
         run_dir,
-        {"completed": True},
+        _valid_run_report(completed=True, diff="diff"),
         "diff",
         checkpoint={"checkpoint_count": 3},
         replay={"mode": "events-only"},
@@ -144,3 +172,24 @@ def test_save_run_artifacts_writes_checkpoint_and_replay_reports(tmp_path: Path)
     assert saved_report["diff"] == "diff"
     assert saved_report["replay"]["schema_version"] == "replay.v1"
     assert '"schema_version": "replay.v1"' in (run_dir / "replay.json").read_text(encoding="utf-8")
+
+
+def test_save_run_artifacts_rejects_invalid_run_schema(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="Invalid run.v1 artifact"):
+        _save_run_artifacts(tmp_path / "run", {"completed": True}, "")
+
+
+def test_save_run_artifacts_keeps_primary_report_if_diff_mirror_fails(tmp_path: Path, monkeypatch) -> None:
+    original_write_text = Path.write_text
+
+    def fail_diff_write(path: Path, *args, **kwargs):
+        if path.name == "diff.patch":
+            raise OSError("injected sidecar failure")
+        return original_write_text(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", fail_diff_write)
+    run_dir = tmp_path / "run"
+    _save_run_artifacts(run_dir, _valid_run_report(diff="diff"), "diff")
+    saved = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    assert saved["diff"] == "diff"
+    assert "diff.patch: OSError: injected sidecar failure" in saved["artifact_mirror_errors"][0]

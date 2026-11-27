@@ -27,7 +27,12 @@ from harness.file_scope import file_changes, snapshot_file_hashes
 from harness.policy import PolicyMiddleware
 from harness.recovery import RecoveryMiddleware
 from harness.reproducibility import capture_reproducibility
-from harness.schema import EVENT_SCHEMA_VERSION, normalize_replay_report, normalize_run_report
+from harness.schema import (
+    EVENT_SCHEMA_VERSION,
+    normalize_replay_report,
+    normalize_run_report,
+    validate_run_report,
+)
 from harness.test_evidence import summarize_test_evidence
 from harness.usage import ModelUsageRecorder
 
@@ -90,6 +95,24 @@ def _build_diff(before: dict[str, str], after: dict[str, str]) -> str:
     return "".join(chunks)
 
 
+def _capture_workspace(workspace: Path) -> tuple[dict[str, str] | None, dict[str, str] | None, list[dict[str, str]]]:
+    """Capture text and hash evidence independently so one read failure does not discard the other."""
+    text_files = None
+    hashes = None
+    errors: list[dict[str, str]] = []
+    try:
+        if not workspace.is_dir():
+            raise FileNotFoundError(f"Workspace is unavailable: {workspace}")
+        text_files = _snapshot_files(workspace)
+    except OSError as error:
+        errors.append({"kind": "text_snapshot", "error": f"{type(error).__name__}: {error}"})
+    try:
+        hashes = snapshot_file_hashes(workspace)
+    except OSError as error:
+        errors.append({"kind": "hash_snapshot", "error": f"{type(error).__name__}: {error}"})
+    return text_files, hashes, errors
+
+
 def _save_run_artifacts(
     run_dir: Path,
     report: dict[str, Any],
@@ -101,21 +124,40 @@ def _save_run_artifacts(
     """Persist run artifacts even if the workspace removed its parent directory."""
     run_dir.mkdir(parents=True, exist_ok=True)
     normalized_report = normalize_run_report(report, diff, replay)
-    (run_dir / "diff.patch").write_text(diff, encoding="utf-8")
-    (run_dir / "run.json").write_text(
-        json.dumps(normalized_report, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
+    schema_errors = validate_run_report(normalized_report)
+    if schema_errors:
+        raise ValueError("Invalid run.v1 artifact: " + "; ".join(schema_errors))
+    mirror_errors = []
+    try:
+        (run_dir / "diff.patch").write_text(diff, encoding="utf-8")
+    except OSError as error:
+        mirror_errors.append(f"diff.patch: {type(error).__name__}: {error}")
     if checkpoint is not None:
-        (run_dir / "checkpoint.json").write_text(
-            json.dumps(checkpoint, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        try:
+            (run_dir / "checkpoint.json").write_text(
+                json.dumps(checkpoint, ensure_ascii=False, indent=2), encoding="utf-8",
+            )
+        except OSError as error:
+            mirror_errors.append(f"checkpoint.json: {type(error).__name__}: {error}")
     if replay is not None:
-        (run_dir / "replay.json").write_text(
-            json.dumps(normalize_replay_report(replay), ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        try:
+            (run_dir / "replay.json").write_text(
+                json.dumps(normalize_replay_report(replay), ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+        except OSError as error:
+            mirror_errors.append(f"replay.json: {type(error).__name__}: {error}")
+    if mirror_errors:
+        normalized_report["artifact_mirror_errors"] = mirror_errors
+    temp_path = run_dir / f".run.json.{uuid.uuid4().hex}.tmp"
+    try:
+        temp_path.write_text(json.dumps(normalized_report, ensure_ascii=False, indent=2), encoding="utf-8")
+        temp_path.replace(run_dir / "run.json")
+    finally:
+        try:
+            temp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def _record_event(events: list[dict[str, Any]], event: str, **details: Any) -> None:
@@ -221,10 +263,16 @@ def run_task(issue: str, project: Path, *, task_id: str | None = None) -> Path:
     workspace.parent.mkdir(parents=True, exist_ok=False)
     events: list[dict[str, Any]] = []
     _record_event(events, "run_started", run_id=run_id, task_id=task_id)
-    shutil.copytree(source, workspace, ignore=COPY_IGNORE)
+    execution_error = None
+    try:
+        shutil.copytree(source, workspace, ignore=COPY_IGNORE)
+    except OSError as error:
+        execution_error = f"Workspace setup failed: {type(error).__name__}: {error}"
+        _record_event(events, "workspace_setup_error", error=execution_error)
 
-    before = _snapshot_files(workspace)
-    before_hashes = snapshot_file_hashes(workspace)
+    before, before_hashes, initial_snapshot_errors = _capture_workspace(workspace)
+    for error in initial_snapshot_errors:
+        _record_event(events, "workspace_snapshot_error", stage="before", **error)
     reproducibility = capture_reproducibility(
         REPOSITORY_ROOT, task_id=task_id, issue=issue, initial_files=before_hashes,
         model=model_name, test_argv=_test_command(), workspace=workspace,
@@ -234,7 +282,7 @@ def run_task(issue: str, project: Path, *, task_id: str | None = None) -> Path:
         events,
         "workspace_created",
         workspace=str(workspace),
-        file_count=len(before),
+        file_count=len(before) if before is not None else None,
     )
     test_tool = _create_test_tool(workspace)
     def record_recovery_event(recovery_event: dict[str, Any]) -> None:
@@ -250,25 +298,21 @@ def run_task(issue: str, project: Path, *, task_id: str | None = None) -> Path:
     checkpointer = InMemorySaver()
     usage = ModelUsageRecorder()
     run_config = {"configurable": {"thread_id": run_id}, "callbacks": [usage]}
-    agent = create_deep_agent(
-        model=ChatOpenAI(
-            model=model_name,
-            api_key=api_key,
-            base_url=base_url,
-        ),
-        backend=FilesystemBackend(root_dir=workspace, virtual_mode=True),
-        tools=[test_tool],
-        middleware=[recovery, policy],
-        checkpointer=checkpointer,
-        system_prompt=(
-            "You are a careful coding agent working in a disposable copy of a "
-            "small Python project. Use filesystem tools to inspect and edit files. "
-            "Use run_tests to validate changes. You do not have a general shell tool."
-        ),
-    )
-    _record_event(events, "agent_started", model=model_name, base_url=base_url)
-    execution_error = None
+    response: dict[str, Any] = {}
     try:
+        if execution_error is not None:
+            raise RuntimeError(execution_error)
+        agent = create_deep_agent(
+            model=ChatOpenAI(model=model_name, api_key=api_key, base_url=base_url),
+            backend=FilesystemBackend(root_dir=workspace, virtual_mode=True),
+            tools=[test_tool], middleware=[recovery, policy], checkpointer=checkpointer,
+            system_prompt=(
+                "You are a careful coding agent working in a disposable copy of a "
+                "small Python project. Use filesystem tools to inspect and edit files. "
+                "Use run_tests to validate changes. You do not have a general shell tool."
+            ),
+        )
+        _record_event(events, "agent_started", model=model_name, base_url=base_url)
         response = agent.invoke(
             {"messages": [HumanMessage(content=_task_prompt(issue))]},
             config=run_config,
@@ -280,13 +324,16 @@ def run_task(issue: str, project: Path, *, task_id: str | None = None) -> Path:
 
     if not workspace.is_dir():
         execution_error = execution_error or "The agent workspace disappeared before the run completed."
-    after = _snapshot_files(workspace) if workspace.is_dir() else before
-    try:
-        changes = file_changes(before_hashes, snapshot_file_hashes(workspace))
-    except OSError as error:
-        changes = {"schema_version": "file-changes.v1", "status": "unavailable"}
-        execution_error = execution_error or f"File snapshot failed: {error}"
-    diff = _build_diff(before, after)
+    after, after_hashes, final_snapshot_errors = _capture_workspace(workspace)
+    for error in final_snapshot_errors:
+        _record_event(events, "workspace_snapshot_error", stage="after", **error)
+    changes = (
+        file_changes(before_hashes, after_hashes)
+        if before_hashes is not None and after_hashes is not None
+        else {"schema_version": "file-changes.v1", "status": "unavailable"}
+    )
+    diff_status = "complete" if before is not None and after is not None else "unavailable"
+    diff = _build_diff(before, after) if diff_status == "complete" else ""
     messages = response.get("messages", [])
     final_response = messages[-1].content if messages else ""
     test_runs = [
@@ -316,8 +363,12 @@ def run_task(issue: str, project: Path, *, task_id: str | None = None) -> Path:
     )
     _record_event(events, "diff_created", changed=bool(diff), characters=len(diff))
     completed = execution_error is None
-    checkpoint_report = summarize_checkpoints(checkpointer, run_config)
-    _record_event(events, "checkpoint_summary", **checkpoint_report)
+    try:
+        checkpoint_report = summarize_checkpoints(checkpointer, run_config)
+        _record_event(events, "checkpoint_summary", **checkpoint_report)
+    except Exception as error:  # noqa: BLE001 - checkpoint diagnostics must not discard run evidence
+        checkpoint_report = {"status": "unavailable", "error": f"{type(error).__name__}: {error}"}
+        _record_event(events, "checkpoint_summary_error", error=checkpoint_report["error"])
     _record_event(
         events,
         "run_finished",
@@ -337,6 +388,13 @@ def run_task(issue: str, project: Path, *, task_id: str | None = None) -> Path:
         "workspace": str(workspace),
         "workspace_exists": workspace.is_dir(),
         "file_changes": changes,
+        "workspace_snapshot_status": {
+            "before_text": "complete" if before is not None else "unavailable",
+            "before_hashes": "complete" if before_hashes is not None else "unavailable",
+            "after_text": "complete" if after is not None else "unavailable",
+            "after_hashes": "complete" if after_hashes is not None else "unavailable",
+            "diff": diff_status,
+        },
         "model_usage": usage.summary(),
         "reproducibility": reproducibility,
         "final_response": final_response,

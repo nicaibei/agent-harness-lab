@@ -16,6 +16,7 @@ from typing import Literal
 from evals.formal_task_manifest import FormalTaskSpec, load_manifest
 from harness.file_scope import assess_file_scope
 from harness.pricing import estimate_cost
+from harness.schema import RUN_SCHEMA_VERSION, validate_run_report
 
 
 PLAN_SCHEMA_VERSION = "formal-plan.v1"
@@ -182,6 +183,10 @@ def _assess_model_result(task: FormalTaskSpec, report: dict[str, object]) -> dic
     first = evidence["first_test_passed"]
     first_failed = not first if first is not None else None
     evaluator_failed = evidence["evaluation_status"] == "evaluator_failure"
+    invalid_artifact = (
+        report.get("schema_version") == RUN_SCHEMA_VERSION
+        and bool(validate_run_report(report))
+    )
     incomplete = (
         not evidence["test_records_complete"]
         or report.get("test_evidence_status") == "incomplete"
@@ -199,7 +204,9 @@ def _assess_model_result(task: FormalTaskSpec, report: dict[str, object]) -> dic
         success = None if scope["diff_scope_valid"] is None else (
             scope["diff_scope_valid"] is True and bool(scope["changed_files"])
         )
-    if evaluator_failed:
+    if invalid_artifact:
+        success = None
+    elif evaluator_failed:
         success = None
     elif incomplete and report.get("completed") is True:
         success = None
@@ -207,7 +214,8 @@ def _assess_model_result(task: FormalTaskSpec, report: dict[str, object]) -> dic
         **scope,
         "first_test_failed": first_failed,
         "task_success": success,
-        "evaluation_status": ("evaluator_failure" if evaluator_failed else
+        "evaluation_status": ("invalid_run_artifact" if invalid_artifact else
+                              "evaluator_failure" if evaluator_failed else
                               "incomplete_test_evidence" if incomplete else "no_evaluator_failure_observed"),
     }
 

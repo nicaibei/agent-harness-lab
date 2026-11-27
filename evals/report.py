@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Literal
 
 from harness.test_evidence import summarize_test_evidence
+from harness.schema import RUN_SCHEMA_VERSION, validate_run_report
 
 FailureCategory = Literal[
     "success",
@@ -31,6 +32,8 @@ def classify_run(report: Mapping[str, object]) -> FailureCategory:
     """Classify one saved run without judging the model's code quality."""
     required = {"run_id", "task_id", "completed", "tests_passed"}
     if not required.issubset(report):
+        return "invalid_artifact"
+    if report.get("schema_version") == RUN_SCHEMA_VERSION and validate_run_report(report):
         return "invalid_artifact"
     test_runs = report.get("test_runs")
     if isinstance(test_runs, list):

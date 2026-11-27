@@ -158,3 +158,107 @@ def test_runner_saves_incomplete_test_history_without_stale_pass(
     if runner == "recovery":
         assert report["outcome"] == "evaluation_incomplete"
     assert (run_dir / "diff.patch").is_file()
+
+
+@pytest.mark.parametrize("runner", ["baseline", "recovery"])
+def test_runner_saves_artifact_when_agent_graph_initialization_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runner: str,
+) -> None:
+    _offline_settings(monkeypatch)
+    module = baseline if runner == "baseline" else real_recovery
+    monkeypatch.setattr(module, "RUNS_ROOT" if runner == "baseline" else "RECOVERY_RUNS_ROOT", tmp_path)
+    monkeypatch.setattr(module, "ChatOpenAI", lambda **kwargs: object())
+
+    def fail_initialization(**kwargs):
+        raise RuntimeError("injected graph initialization failure")
+
+    monkeypatch.setattr(module, "create_deep_agent", fail_initialization)
+    run_dir = (baseline.run_task("offline", baseline.DEFAULT_PROJECT, task_id="calculator-add-floats")
+               if runner == "baseline" else real_recovery.run_recovery_task("csv-row"))
+    report = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    assert report["completed"] is False
+    assert "injected graph initialization failure" in report["execution_error"]
+    assert any(event["event"] == "agent_error" for event in report["events"])
+    assert report["events"][-1]["event"] == "run_finished"
+    assert report["schema_version"] == "run.v1"
+
+
+@pytest.mark.parametrize("runner", ["baseline", "recovery"])
+def test_runner_preserves_partial_artifact_when_text_snapshot_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runner: str,
+) -> None:
+    from types import SimpleNamespace
+
+    _offline_settings(monkeypatch)
+    module = baseline if runner == "baseline" else real_recovery
+    monkeypatch.setattr(module, "RUNS_ROOT" if runner == "baseline" else "RECOVERY_RUNS_ROOT", tmp_path)
+    original_snapshot = baseline._snapshot_files
+    calls = 0
+
+    def fail_after_snapshot(root: Path):
+        nonlocal calls
+        calls += 1
+        if calls == 2:
+            raise OSError("injected final text snapshot failure")
+        return original_snapshot(root)
+
+    monkeypatch.setattr(baseline, "_snapshot_files", fail_after_snapshot)
+    monkeypatch.setattr(module, "ChatOpenAI", lambda **kwargs: object())
+    monkeypatch.setattr(module, "create_deep_agent", lambda **kwargs: SimpleNamespace(
+        invoke=lambda *args, **kwargs: {"messages": []},
+    ))
+    run_dir = (baseline.run_task("offline", baseline.DEFAULT_PROJECT, task_id="calculator-add-floats")
+               if runner == "baseline" else real_recovery.run_recovery_task("csv-row"))
+    report = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    assert report["workspace_snapshot_status"]["after_text"] == "unavailable"
+    assert report["workspace_snapshot_status"]["after_hashes"] == "complete"
+    assert report["workspace_snapshot_status"]["diff"] == "unavailable"
+    assert any(event["event"] == "workspace_snapshot_error" for event in report["events"])
+    if runner == "recovery":
+        assert report["outcome"] == "evaluation_incomplete"
+
+
+@pytest.mark.parametrize("runner", ["baseline", "recovery"])
+def test_runner_saves_report_when_workspace_copy_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runner: str,
+) -> None:
+    _offline_settings(monkeypatch)
+    module = baseline if runner == "baseline" else real_recovery
+    monkeypatch.setattr(module, "RUNS_ROOT" if runner == "baseline" else "RECOVERY_RUNS_ROOT", tmp_path)
+
+    def fail_copy(*args, **kwargs):
+        raise OSError("injected workspace copy failure")
+
+    monkeypatch.setattr(module.shutil, "copytree", fail_copy)
+    monkeypatch.setattr(module, "ChatOpenAI", lambda **kwargs: object())
+    run_dir = (baseline.run_task("offline", baseline.DEFAULT_PROJECT, task_id="calculator-add-floats")
+               if runner == "baseline" else real_recovery.run_recovery_task("csv-row"))
+    report = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    assert report["completed"] is False
+    assert "workspace copy failure" in report["execution_error"]
+    assert report["workspace_snapshot_status"]["before_hashes"] == "unavailable"
+    assert report["test_evidence_status"] == "incomplete"
+    assert (run_dir / "diff.patch").is_file()
+
+
+@pytest.mark.parametrize("runner", ["baseline", "recovery"])
+def test_checkpoint_summary_failure_does_not_prevent_primary_artifact(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, runner: str,
+) -> None:
+    from types import SimpleNamespace
+
+    _offline_settings(monkeypatch)
+    module = baseline if runner == "baseline" else real_recovery
+    monkeypatch.setattr(module, "RUNS_ROOT" if runner == "baseline" else "RECOVERY_RUNS_ROOT", tmp_path)
+    monkeypatch.setattr(module, "ChatOpenAI", lambda **kwargs: object())
+    monkeypatch.setattr(module, "create_deep_agent", lambda **kwargs: SimpleNamespace(
+        invoke=lambda *args, **kwargs: {"messages": []},
+    ))
+    monkeypatch.setattr(module, "summarize_checkpoints", lambda *args: (_ for _ in ()).throw(
+        OSError("injected checkpoint read failure")
+    ))
+    run_dir = (baseline.run_task("offline", baseline.DEFAULT_PROJECT, task_id="calculator-add-floats")
+               if runner == "baseline" else real_recovery.run_recovery_task("csv-row"))
+    report = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    assert report["checkpoint"]["status"] == "unavailable"
+    assert any(event["event"] == "checkpoint_summary_error" for event in report["events"])

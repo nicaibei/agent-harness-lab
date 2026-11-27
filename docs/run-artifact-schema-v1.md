@@ -40,7 +40,7 @@
 
 2026-11-12 起，Baseline/Recovery 可增加 `model_usage`（`model-usage.v1`）和 `file_changes`（`file-changes.v1`）两个可选对象。前者保存模型回调观察到的调用数、usage 覆盖状态和 token 小计；后者保存工作区前后文件哈希，覆盖空文件和二进制修改。缺失字段保持未知，不迁移或改写历史记录。字段定义和限制见 [模型计量与范围判定](usage-and-scope-v1.md)。
 
-新的 Baseline/Recovery 运行另可包含 `reproducibility.v1`：开始时观察到的 Git HEAD 与工作区是否有已跟踪或未忽略的未提交内容；任务 ID、issue 文本 SHA-256、初始 workspace 文件哈希清单的 SHA-256；Recovery evaluator 文件的 SHA-256；模型标识；配置的 pytest 参数、工作目录、超时和 Python 版本。Git 查询或 evaluator 读取失败时相关值为 null。Git HEAD 不能代表未提交内容，哈希只用于比较身份，无法还原文件；工作区状态不包含被忽略文件，也不捕获运行期间的改变。任务指纹不包含所有依赖和外部状态，evaluator 文件哈希也不覆盖其所有依赖。测试命令是工具配置，是否实际执行仍须查测试记录和事件。
+新的 Baseline/Recovery 运行另可包含 `reproducibility.v1`：开始时观察到的 Git HEAD、已跟踪改动补丁哈希、未忽略未跟踪文件清单哈希及工作区状态；任务 ID、issue 文本 SHA-256、初始 workspace 文件哈希清单的 SHA-256；Recovery evaluator 文件的 SHA-256；模型标识；配置的 pytest 参数、工作目录、超时和 Python 版本。Git 查询或 evaluator 读取失败时相关值为 null。哈希只用于比较身份，无法还原文件；工作区状态不包含 Git 忽略文件，也不捕获运行期间的改变。任务指纹不包含全部依赖和外部状态，evaluator 文件哈希也不覆盖其所有依赖。测试命令是工具配置，是否实际执行仍须查测试记录和事件。
 
 模型提供方的内部版本和未显式设置的采样参数为 null，不能据此声称可完全复现。模型标识及服务地址保留在既有顶层字段；采集信息不包含 API 密钥。历史运行不补填。
 
@@ -49,6 +49,8 @@ formal runner 在其独立 `formal-model-result.v1` 摘要中增加 `task_runs_r
 2026-11-15 起，Baseline 和 Recovery 测试 runner 可将 pytest 异常退出或启动失败标为 `failure_class=evaluator`。formal 摘要在观察到该标记时输出 `evaluation_status=evaluator_failure` 和 `task_success=null`。此分类不单独确定故障责任，也不回填历史记录。详见 [失败分类复盘](recovery-classification-priority-v1.md)。
 
 新的 Baseline 和 Recovery 运行记录另有可选 `test_evidence_status`：`complete` 表示至少一条测试记录且每条记录都包含布尔型 `success`；否则为 `incomplete`。`test_runs` 保留原消息顺序；末条无法判定时 `tests_passed=false` 仅是兼容布尔字段，不等于已证明测试失败，必须结合该状态读取。即使最后一条通过，中间有损坏记录时状态仍为 `incomplete`。formal 摘要独立核查测试记录和 `tests_passed` 的一致性，不完整或矛盾时标记 `evaluation_status=incomplete_test_evidence`；正常结束的运行其 `task_success=null`。明确 `evaluator` 标记优先。`no_evaluator_failure_observed` 不代表评测的其他方面一定可靠。旧记录不回填；旧 Baseline 汇总只有在存在新状态字段时才按该字段检查，正式评测则会检查现存的原始记录。
+
+`validate_run_report()` 校验新写入的 `run.v1` 必需字段、核心类型以及 `event.v1` / `replay.v1` envelope；非法产物在保存前被拒绝。场景可选字段仍可扩展，legacy 记录不迁移。工作区采集增加 `workspace_snapshot_status`，分别标记前后文本快照、哈希及 diff 是否可用；单项读取失败时保留其它可用证据并把失败记入事件。checkpoint 摘要失败会记为 unavailable。`run.json` 以临时文件替换方式作为主产物；`diff.patch`、checkpoint 和 replay 镜像写入失败会记录在主报告的 `artifact_mirror_errors`。如果主 `run.json` 所在文件系统不可写或空间耗尽，同一目录无法再保存解释该故障的报告；运行目录创建前的配置校验失败也不构成已开始的 run。
 
 Checkpoint 实验历史上使用过 `production_diff`；从 schema v1 开始，评测统一读取 `diff`。旧字段可以保留用于阅读，但不再作为机器判定入口。
 

@@ -76,7 +76,7 @@
 
 阶段 A 和 B 是当前最重要的补齐。阶段 E 必须等阶段 C 的评测基线稳定后再开始。
 
-当前执行顺序（2026-11-15）：继续核对阶段 B 的交付和证据边界，随后完成阶段 C 的正式评测基线。已评估多包传递依赖实验，当前阶段暂不新增；这不代表已验证传递依赖处理能力。holdout v1 已有历史暴露，不能作为独立盲测；holdout v2 仍未完成。阶段 E 不提前启动。失败分类和依赖实验取舍见 `docs/recovery-classification-priority-v1.md` 与 `docs/environment-stop-and-preparation-review-v1.md`。
+当前执行顺序（2026-11-26）：阶段 B 已按现有验收标准收尾，剩余限制和证据边界见本节收尾记录。下一步进入阶段 C，先冻结当前 Harness、修订并验证 holdout v2 的执行隔离和评测访问边界，再开始正式评测；holdout v1 只作历史回归。多包传递依赖实验暂不新增，不声称已验证通用依赖求解。阶段 E 不提前启动。
 
 ## 当前优先事项
 
@@ -101,22 +101,30 @@
 
 通过标准：至少五类失败有稳定分类，且每类都有离线回归或明确的证据边界。
 
-#### 阶段 B 交付核查（2026-11-15）
+#### 阶段 B 交付核查（2026-11-15，2026-11-26 收尾）
 
 | 交付 | 核查结果 | 证据与缺口 |
 |---|---|---|
 | 依赖缺失或版本冲突 fixture | 已有受控实现与离线回归 | 缺失、固定单包版本冲突和受限准备均有测试；不外推到传递依赖或通用版本求解。 |
-| 失败分类 | 部分完成 | 环境、依赖冲突、评测异常、Policy、预算、工具错误、临时故障等有分类及离线覆盖；业务测试失败在 Recovery 中归入 `tool_error`，Harness 存储故障无独立稳定分类，文本启发式也有局限。至少五类分类有测试或明确边界，但不能宣称计划列出的所有类别已经完全分离。 |
-| 运行产物 schema | 部分完成 | 已有 `run.v1`、`event.v1`、`replay.v1` 文档及归一化助手；当前助手主要补默认字段，不是完整 schema 校验，不能据此保证所有产物符合文档。 |
-| 运行可复现信息 | 部分完成 | 新的 Baseline/Recovery 记录任务与初始工作区指纹、Recovery evaluator 指纹、可观察的 Git HEAD/工作区状态、模型标识、配置的测试命令和时间；未固定脏工作区实际代码、全部依赖、服务端模型版本或采样参数，不能据此声称完全复现。旧记录未补填。 |
-| 异常与部分输出 | 部分完成 | Baseline 和 Recovery 已处理损坏测试记录及最终测试证据；Agent 调用异常、初始化失败、快照及存储写入失败的部分轨迹保存尚不能一概保证。 |
+| 失败分类 | 达到最低验收，范围有限 | 已有测试的类别包括业务测试结果、工具/参数错误、Policy、预算、临时错误、环境、依赖冲突与 evaluator；测试结果层的 `failure_class=test` 与 Recovery 的停止动作类别 `tool_error` 有意分开。Harness 主存储失效没有可靠的同目录归因路径，文本启发式和并发场景未覆盖。 |
+| 运行产物 schema | 达到 run.v1 写入校验 | writer 校验必需字段、核心类型及 event/replay envelope；场景可选字段没有完整 JSON Schema，也不验证所有业务语义。legacy 记录不迁移。 |
+| 运行可复现信息 | 部分满足并记录未知项 | 新运行记录 Git HEAD、tracked diff 哈希、未跟踪文件清单哈希、任务/初始 workspace/evaluator 指纹、模型标识及测试命令。哈希不能还原内容；依赖完整快照、provider 模型版本和默认采样参数仍未知。 |
+| 异常与部分输出 | 覆盖 runner 可恢复的异常边界 | 两个 runner 会保存图初始化、workspace 复制、工作区快照和 checkpoint 摘要异常；坏测试记录保留顺序并阻止成功误判；sidecar 写失败记录于 run.json。run.json 主文件系统本身失效时无法由同一存储报告；环境预检发生于 run_id 创建前也不会生成运行产物。 |
 | Recovery 与 Policy | 已覆盖当前顺序调用场景 | Baseline 和 Recovery runner 均使用 `[recovery, policy]`；真实 Agent 图离线覆盖每次重试的预算检查、禁止工具及两种超时形式，另有有限重试和重复调用限制测试。并发和其他 Middleware 组合未验证，参见 `docs/recovery-integration.md`。 |
 
 本次专项回归 `101 passed`。另用构造的离线记录复现：首次失败、第二次通过、第三条消息损坏时，Recovery runner 的末次通过判定会沿用第二条，formal runner 随后可能返回 `task_success=true`。没有调用模型。下一步先修复测试记录和最终判定的证据完整性，再核查 Policy/Recovery 组合，补齐复现元数据；完成前不宣称阶段 B 全部交付。
 
-后续已修复上述测试记录缺口：Baseline 与 Recovery 保留原始测试顺序，新增 `test_evidence_status`；formal 对不完整或矛盾的测试证据给正常结束的运行标记 `task_success=null`，不将其计入有效模型成功或失败。新 Baseline 汇总单独统计证据不完整，历史报告未重算。相关专项离线回归 `63 passed`，全量离线回归 `158 passed`。这不解决初始化、存储故障和 Agent 异常时的所有轨迹保存问题；下一步验证两个实际 Middleware 组合中的 Policy 与重试，再处理复现元数据。
+后续已修复测试记录完整性：Baseline 与 Recovery 保留原始测试顺序，新增 `test_evidence_status`；formal 对不完整或矛盾的测试证据输出 `task_success=null`。Baseline 汇总单独统计证据不完整，历史报告未重算。
 
-继续核查发现 Baseline 的原 Middleware 顺序导致自动重试不再经过 Policy，工具预算可能被超出；已将顺序与 Recovery runner 统一，并补全测试工具抛异常时的 Policy 放行事件。两个入口的真实离线 Agent 图已覆盖预算耗尽、预算允许、禁止工具、超时返回和超时异常；相关专项 `73 passed`，全量离线回归 `170 passed`。限于顺序调用和已测场景，不能声称并发或任意 Middleware 组合均已验证；不改变历史运行。下一步处理运行复现信息。
+Baseline 原 Middleware 顺序曾使自动重试跳过第二次 Policy 预算检查，现已与 Recovery runner 统一为 `[recovery, policy]`；离线 Agent 图覆盖预算耗尽、预算允许、禁止工具、超时返回和超时异常。证据只覆盖顺序调用，不外推到并发。
+
+#### 阶段 B 收尾结论（2026-11-26）
+
+本阶段通过标准是至少五类失败有稳定分类，且每类有离线回归或明确证据边界；该最低标准已达到。`run.v1` 写入校验和异常/部分证据路径已补齐；两个 runner 均通过真实 Agent 图或 runner 集成测试验证上述 Policy、异常和快照边界。测试证据缺失时 formal 不会报成功。现有离线依赖实验覆盖缺失、受控停止、批准准备及单包精确版本冲突。
+
+剩余限制已明确记录：业务 test 与 Recovery action category 是不同层级；文本分类仍有限；无法在主运行存储失效时同目录保存报告；preflight 配置失败发生在 run_id 创建前；provider 模型版本/默认采样参数、全部环境依赖和文件哈希对应的原文不能完全复现；并发 middleware 未验证。该结论是阶段 B 的有界收尾，不代表系统达到生产级可靠性或隔离。
+
+本轮收尾专项回归 `80 passed`，最终全量离线回归 `185 passed`。本阶段无真实模型调用、未回填或重写历史报告。阶段 C 应先冻结被测 Harness，再设计新 holdout 的访问与执行隔离；现有 v1 holdout 不可作为盲测。
 
 ## 从实验走向工程竞争力
 
