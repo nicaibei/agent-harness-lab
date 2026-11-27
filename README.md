@@ -20,10 +20,30 @@ Issue
 
 ~~~powershell
 uv sync --all-groups
+uv run python -m http.server 8765 --bind 127.0.0.1
+~~~
+
+打开 `http://127.0.0.1:8765/showcase/csv-recovery/` 浏览中文交互式运行时间线和代码差异。默认页是不调用模型的历史摘要；载入本地 `run.json` 后，可以检查完整事件、测试输出和 diff。再配对载入 `formal-result.json`，页面会显示正式任务判定和文件范围结果。文件只在浏览器本地读取。
+
+要本地重跑修复前后的 pytest，再开一个终端执行：
+
+~~~powershell
 uv run python -m evals.showcase
 ~~~
 
-演示会在临时工作区重跑一次 CSV Recovery 任务的修复前和修复后测试，并显示真实 DeepSeek 运行中的 Policy 决策、文件范围、模型用量和 diff。当前演示只做离线复放，不调用模型，也不需要 API Key。
+它会在临时工作区重跑 CSV Recovery fixture，预期从 `2 failed` 到 `2 passed`。
+
+## 运行一次真实 Harness 任务
+
+先在 `.env` 中配置 DeepSeek API Key 和模型，然后另开终端执行：
+
+~~~powershell
+uv run python -m evals.formal_runner --run-model real-recovery-csv-row
+~~~
+
+命令会在临时工作副本中运行 CSV 代码任务，在本次运行目录中保存 `run.json` 和 `formal-result.json`，并打印两者路径。回到 Viewer，同时选择这两个文件，检查完整 Policy、测试、Recovery 事件、diff、文件范围和正式结果。它是一次真实模型任务，会产生供应商用量，不等同于固定的一次 API 请求。该工作区副本不是操作系统级安全沙箱。
+
+同一任务已有两条历史运行，分别观测到 8 次 / 29,277 tokens 和 6 次 / 22,832 tokens；这只能作为调用规模参考，不能保证下一次相同。当前没有可用的精确金额或底层请求数，执行前请按账户模型价格评估费用。工具调用预算为 30 次，但它不是模型请求次数上限。
 
 面试讲解顺序、能力证据和简历描述见 [docs/interview-demo.md](docs/interview-demo.md)。
 

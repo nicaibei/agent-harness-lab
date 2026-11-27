@@ -34,7 +34,7 @@ def test_model_task_adapter_runs_one_baseline_task_without_retry(tmp_path, monke
     run_dir = tmp_path / "run"
     run_dir.mkdir()
     (run_dir / "run.json").write_text(
-        '{"completed": true, "tests_passed": true, "execution_error": null, "model": "fake"}',
+        '{"run_id": "run-123", "completed": true, "tests_passed": true, "execution_error": null, "model": "fake"}',
         encoding="utf-8",
     )
 
@@ -48,6 +48,7 @@ def test_model_task_adapter_runs_one_baseline_task_without_retry(tmp_path, monke
     assert len(calls) == 1
     assert calls[0][1] == "calculator-add-floats"
     assert result["model_calls_requested"] == 1
+    assert result["run_id"] == "run-123"
     assert result["tests_passed"] is True
     assert result["task_success"] is None
     assert result["diff_scope_valid"] is None
@@ -202,3 +203,33 @@ def test_model_task_reports_estimate_separately_from_unknown_actual_cost(
     assert result["cost_estimate"]["status"] == "estimated"
     assert result["cost"] is None
     assert result["cost_status"] == "actual_cost_not_recorded"
+
+
+def test_model_cli_writes_formal_result_beside_the_run_artifact(tmp_path, monkeypatch, capsys) -> None:
+    import json
+    import sys
+
+    import evals.formal_runner as formal_runner
+
+    run_dir = tmp_path / "runs" / "recovery" / "run-123"
+    run_dir.mkdir(parents=True)
+    result = {
+        "schema_version": formal_runner.MODEL_RESULT_SCHEMA_VERSION,
+        "task_id": "real-recovery-csv-row",
+        "run_id": "run-123",
+        "run_dir": str(run_dir),
+        "run_artifact": str(run_dir / "run.json"),
+        "tests_passed": True,
+        "task_success": True,
+        "diff_scope_valid": True,
+    }
+    monkeypatch.setattr(formal_runner, "run_model_task", lambda task_id, pricing=None: result)
+    monkeypatch.setattr(sys, "argv", ["formal_runner", "--run-model", result["task_id"]])
+
+    formal_runner.main()
+
+    output = run_dir / "formal-result.json"
+    assert json.loads(output.read_text(encoding="utf-8")) == result
+    console = capsys.readouterr().out
+    assert str(output) in console
+    assert str(run_dir / "run.json") in console

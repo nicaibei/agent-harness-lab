@@ -44,7 +44,7 @@
 
 模型提供方的内部版本和未显式设置的采样参数为 null，不能据此声称可完全复现。模型标识及服务地址保留在既有顶层字段；采集信息不包含 API 密钥。历史运行不补填。
 
-formal runner 在其独立 `formal-model-result.v1` 摘要中增加 `task_runs_requested`、`model_usage`、`changed_files`、`unexpected_files`、`diff_scope_valid` 和 `task_success`。原 `model_calls_requested` 保留，并增加语义说明为 Agent 任务调用次数。`task_success=null` 表示无法判定，例如范围证据不足、评测器异常或测试证据不完整，不能当作 true；这些可选字段不改变 `run.v1` 的必需字段含义。
+formal runner 在其独立 `formal-model-result.v1` 摘要中增加 `run_id`、`task_runs_requested`、`model_usage`、`changed_files`、`unexpected_files`、`diff_scope_valid` 和 `task_success`。新模型运行默认将摘要写为同一运行目录下的 `formal-result.json`，与 `run.json` 配对。旧摘要可能没有 `run_id`，此时可从 `run_artifact` 路径识别关联运行。原 `model_calls_requested` 保留，并增加语义说明为 Agent 任务调用次数。`task_success=null` 表示无法判定，例如范围证据不足、评测器异常或测试证据不完整，不能当作 true；这些可选字段不改变 `run.v1` 的必需字段含义。
 
 2026-11-15 起，Baseline 和 Recovery 测试 runner 可将 pytest 异常退出或启动失败标为 `failure_class=evaluator`。formal 摘要在观察到该标记时输出 `evaluation_status=evaluator_failure` 和 `task_success=null`。此分类不单独确定故障责任，也不回填历史记录。详见 [失败分类复盘](recovery-classification-priority-v1.md)。
 

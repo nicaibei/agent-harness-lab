@@ -104,11 +104,19 @@ def test_requires_and_records_approval_for_review_commands() -> None:
 
 def test_baseline_test_gate_blocks_mutations_until_tests_run() -> None:
     policy = PolicyMiddleware(require_baseline_test=True)
+    called = False
+
+    def tracking_handler(request: Any) -> ToolMessage:
+        nonlocal called
+        called = True
+        return _handler(request)
 
     blocked = policy.wrap_tool_call(
         _request("edit_file", {"file_path": "/calculator.py", "old_string": "x", "new_string": "y"}),
-        _handler,
+        tracking_handler,
     )
+    assert called is False
+
     baseline = policy.wrap_tool_call(_request("run_tests", {}), _handler)
     allowed = policy.wrap_tool_call(
         _request("edit_file", {"file_path": "/calculator.py", "old_string": "x", "new_string": "y"}),

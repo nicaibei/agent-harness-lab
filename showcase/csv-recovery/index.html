@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <title>CSV 修复演示 | Agent Harness Lab</title>
+    <link rel="stylesheet" href="./viewer.css">
+    <script src="./viewer.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="#main" aria-label="Agent Harness Lab 首页">
+        <span class="brand-mark" aria-hidden="true">AH</span>
+        <span>Agent Harness Lab</span>
+      </a>
+      <div class="topbar-meta">
+        <span class="mode-indicator"><span class="mode-dot"></span><span id="source-mode">历史摘要</span></span>
+        <span class="topbar-divider" aria-hidden="true"></span>
+        <span class="run-id" id="run-id">Loading run...</span>
+      </div>
+    </header>
+
+    <main id="main" class="page-shell">
+      <section class="run-heading" aria-labelledby="run-title">
+        <div>
+          <p class="eyebrow">代码修复轨迹 <span id="run-date"></span></p>
+          <h1 id="run-title">CSV 行解析器</h1>
+          <p class="run-subtitle" id="run-subtitle">Agent 先通过测试门槛，再根据测试反馈修正字段映射，并留下可审查的代码差异。</p>
+        </div>
+        <div class="heading-result">
+          <span class="result-mark" id="heading-status" aria-hidden="true">通过</span>
+          <span class="result-caption" id="heading-caption">历史运行摘要</span>
+        </div>
+      </section>
+
+      <section class="provenance-banner" aria-label="运行记录来源">
+        <span class="provenance-icon" aria-hidden="true">i</span>
+        <p id="source-note">本页默认展示已归档真实运行的摘要。可从本机载入 run.json，并配对 formal-result.json 查看正式判定；文件只在浏览器本地读取。</p>
+        <label class="import-button" for="run-file">载入运行记录</label>
+        <input id="run-file" class="visually-hidden" type="file" accept="application/json,.json" multiple>
+        <span id="load-status" class="load-status" role="status" aria-live="polite">选择 run.json，可同时选择 formal-result.json</span>
+        <a href="../../docs/interview-demo.md">案例说明 <span aria-hidden="true">&#8599;</span></a>
+      </section>
+
+      <section class="metrics-strip" aria-label="运行指标">
+        <div class="metric">
+          <span class="metric-label">首次测试</span>
+          <strong id="metric-first" class="metric-value tone-fail">--</strong>
+          <span class="metric-note">修复前</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">最终测试</span>
+          <strong id="metric-final" class="metric-value tone-pass">--</strong>
+          <span class="metric-note">修复后</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">变更文件</span>
+          <strong id="metric-files" class="metric-value">--</strong>
+          <span class="metric-note">没有额外文件变更</span>
+        </div>
+        <div class="metric">
+          <span class="metric-label">自动重试</span>
+          <strong id="metric-retries" class="metric-value">--</strong>
+          <span class="metric-note">Recovery Middleware</span>
+        </div>
+        <div class="metric metric-usage">
+          <span class="metric-label">观测用量</span>
+          <strong id="metric-usage" class="metric-value">--</strong>
+          <span class="metric-note" id="metric-usage-note">费用未知</span>
+        </div>
+      </section>
+
+      <section class="workspace" aria-label="运行轨迹与代码变更">
+        <aside class="timeline-panel panel" aria-labelledby="timeline-title">
+          <div class="panel-heading">
+            <div>
+              <p class="section-kicker">事件轨迹</p>
+              <h2 id="timeline-title">运行时间线</h2>
+            </div>
+            <span class="event-count" id="event-count">--</span>
+          </div>
+          <div class="playback-controls" aria-label="时间线控制">
+            <button type="button" id="previous-event" class="control-button" aria-label="上一个事件" title="上一个事件">&#8592;</button>
+            <button type="button" id="play-events" class="play-button" aria-pressed="false">播放时间线</button>
+            <button type="button" id="next-event" class="control-button" aria-label="下一个事件" title="下一个事件">&#8594;</button>
+          </div>
+          <ol id="event-list" class="event-list" aria-label="历史事件"></ol>
+          <div class="timeline-footer">
+            <span class="legend-dot legend-denied"></span><span>策略拒绝</span>
+            <span class="legend-dot legend-failed"></span><span>测试失败</span>
+            <span class="legend-dot legend-passed"></span><span>测试通过</span>
+          </div>
+        </aside>
+
+        <section class="diff-panel panel" aria-labelledby="diff-title">
+          <div class="panel-heading diff-heading">
+            <div>
+              <p class="section-kicker">工作区变更</p>
+              <h2 id="diff-title">row.py</h2>
+            </div>
+            <span class="file-scope" id="file-scope"><span class="scope-dot"></span><span id="file-scope-label">仅修改此文件</span></span>
+          </div>
+          <div class="code-columns" id="code-columns">
+            <section class="code-side" aria-labelledby="before-title">
+              <div class="code-label"><span id="before-title">修改前</span><span class="code-state state-fail">2 项失败</span></div>
+              <pre class="code-block" id="before-code" tabindex="0" aria-label="row.py 修改前"></pre>
+            </section>
+            <section class="code-side" aria-labelledby="after-title">
+              <div class="code-label"><span id="after-title">修改后</span><span class="code-state state-pass">2 项通过</span></div>
+              <pre class="code-block" id="after-code" tabindex="0" aria-label="row.py 修改后"></pre>
+            </section>
+          </div>
+          <pre class="artifact-diff" id="artifact-diff" tabindex="0" aria-label="运行产物中的统一 diff" hidden></pre>
+          <div class="diff-footer">
+            <span id="diff-source-label">历史代码差异</span>
+            <a id="diff-link" href="./diff.patch" target="_blank" rel="noreferrer">查看完整 diff <span aria-hidden="true">&#8599;</span></a>
+          </div>
+        </section>
+
+        <aside class="detail-panel panel" aria-labelledby="detail-title" aria-live="polite">
+          <div class="panel-heading">
+            <div>
+              <p class="section-kicker">当前事件</p>
+              <h2 id="detail-title">选择一个事件</h2>
+            </div>
+          </div>
+          <div id="detail-content" class="detail-content">
+            <p class="detail-placeholder">选择事件，查看对应的历史结果及其含义。</p>
+          </div>
+          <div class="run-facts">
+            <div class="fact-row"><span>模型</span><strong id="fact-model">--</strong></div>
+            <div class="fact-row"><span>响应次数</span><strong id="fact-responses">--</strong></div>
+            <div class="fact-row"><span>观测 Token</span><strong id="fact-tokens">--</strong></div>
+            <div class="fact-row"><span>供应商费用</span><strong class="unknown-value">未知</strong></div>
+          </div>
+        </aside>
+      </section>
+
+      <section class="replay-command" aria-label="本地复验命令">
+        <div>
+          <p class="section-kicker">本地复验</p>
+          <p>在临时工作区分别运行修复前后的测试。</p>
+        </div>
+        <code>uv run python -m evals.showcase</code>
+        <button type="button" id="copy-command" class="copy-button">复制离线复验命令</button>
+      </section>
+
+      <footer class="page-footer">
+        <span>单个受控案例，不代表整体成功率。</span>
+        <span><span id="footer-retry-label">历史 Recovery Middleware 自动重试：</span><strong id="footer-retries">--</strong></span>
+      </footer>
+    </main>
+    <noscript><p class="noscript">此页面需要启用 JavaScript 才能显示运行轨迹。</p></noscript>
+  </body>
+</html>

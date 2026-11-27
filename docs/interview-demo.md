@@ -2,16 +2,38 @@
 
 ## 30 秒介绍
 
-我做了一个面向代码修复任务的 Agent Harness，基于 Deep Agents 和 LangGraph。它把文件工具、固定测试工具、Policy 和 Recovery 组织成一次可检查的运行：Agent 需要先运行基线测试，修改后再验证；运行结束会记录测试反馈、Policy 决策、文件范围和 diff。我用一条离线命令复放一次真实 CSV 修复案例，让面试官直接看到这条链路。
+我实现了一个面向代码任务的 Agent Harness，基于 Deep Agents 和 LangGraph。重点不是让模型写代码，而是把工具调用约束、基线测试门、测试反馈和运行证据接进同一条执行链。一次真实 CSV 运行中，Policy 拒绝了测试前修改，随后测试从两项失败到两项通过；完整运行产物保留了策略事件、测试输出和 diff，面试时可以从运行记录追到 Middleware 和回归测试。
 
-## 演示命令
+## 浏览运行记录
 
 ```powershell
 uv sync --all-groups
+uv run python -m http.server 8765 --bind 127.0.0.1
+```
+
+打开 `http://127.0.0.1:8765/showcase/csv-recovery/`。页面以中文展示历史时间线、策略事件和已记录的代码差异，不请求模型。
+
+默认内容是历史运行摘要。要查看真实运行，点击“载入运行记录”并同时选择 `run.json` 与配对的 `formal-result.json`；文件在浏览器本地解析，不会上传。
+
+## 离线重跑测试
+
+```powershell
 uv run python -m evals.showcase
 ```
 
-这条命令不需要 API Key，也不会调用模型。它在临时目录分别验证原始 fixture 和已记录修复：前者预期两个测试失败，后者预期两个测试通过；随后显示历史真实运行的 trace 摘要与 diff。
+该命令在临时目录重跑原始 fixture 和已记录修复：前者应有两个失败，后者应有两个通过。它不需要 API Key，也不会调用模型。
+
+## 运行一次真实任务
+
+准备 `.env` 中的 DeepSeek 配置后，在一个终端运行：
+
+```powershell
+uv run python -m evals.formal_runner --run-model real-recovery-csv-row
+```
+
+runner 会在本次运行目录生成并打印 `run.json` 与 `formal-result.json` 路径。Viewer 载入配对文件后，会显示完整事件、测试输出、artifact 内嵌 diff、文件范围判定和正式任务结果。
+
+这条命令会调用模型。它请求一次 CSV Agent 任务，不代表只产生一次供应商请求。同一任务已有两条历史运行：分别观测到 8 次 / 29,277 tokens 和 6 次 / 22,832 tokens；这些不是未来调用的硬上限。底层 HTTP 请求数和真实账单未知，工具调用预算 30 次也不等于模型请求次数上限。按账户当前价格评估后再运行。
 
 ## 讲解顺序
 
@@ -31,6 +53,18 @@ uv run python -m evals.showcase
 | 如何审查修改？ | `diff.patch` 和 `file_changes` 显示本例只改 `row.py` |
 | 如何解释复现和 usage？ | 新运行记录 `reproducibility.v1` 与 `model-usage.v1`，未知字段保留为未知 |
 
+## 面试追问
+
+| 追问 | 展示与回答依据 |
+|---|---|
+| Policy 为什么能阻止测试前编辑？ | `PolicyMiddleware.wrap_tool_call` 在基线测试门命中时直接返回拒绝结果，不调用下游 handler；`tests/test_policy.py::test_baseline_test_gate_blocks_mutations_until_tests_run` 检查 handler 未执行。 |
+| 为什么不只把“先测试”写进 Prompt？ | Prompt 是 Agent 的指令，Middleware 是工具调用边界；模型发出不合规调用时，Policy 仍在执行前作出拒绝。 |
+| 什么能证明本次任务成功？ | CSV 案例的正式结果同时检查运行结束、最终测试和文件范围；`completed` 本身只代表运行器正常结束。 |
+| CSV 案例里的修复是 Recovery 自动完成的吗？ | 不是。该记录的 Recovery Middleware 重试数为 0；Agent 读取测试失败结果后自行修改。 |
+| 这个工作区是安全沙箱吗？ | 不是操作系统级隔离。项目展示的是工具调用策略和工作区副本边界，不声称可安全执行任意不可信代码。 |
+
+回答时先指出实现位置，再打开对应事件和测试；运行结果只证明这次受控任务，不把它说成整体成功率。
+
 ## 证据边界
 
 - 这是一个受控 CSV fixture 上的一次真实模型运行，不能代表总体任务成功率或复杂仓库表现。
@@ -41,4 +75,4 @@ uv run python -m evals.showcase
 
 ## 一句话简历描述
 
-基于 Deep Agents / LangGraph 构建代码任务 Agent Harness，集成工具调用 Policy、基线测试门、测试反馈恢复、文件范围审计和结构化运行 Trace；通过真实 CSV 修复案例记录首次 `2 failed`、最终 `2 passed`，且变更限定在 `row.py`。
+基于 Deep Agents / LangGraph 实现代码任务 Harness，以 Middleware 执行工具 allowlist、基线测试门和调用预算，并写入结构化运行 Trace；一次真实 CSV 运行中，Policy 拒绝 1 次测试前编辑，测试由 `2 failed` 到 `2 passed`，变更仅记录在 `row.py`（Recovery 自动重试 0 次）。
