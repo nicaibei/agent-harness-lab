@@ -1,0 +1,9 @@
+--- a/row.py
++++ b/row.py
+@@ -3,4 +3,4 @@
+ def parse_row(value: str) -> dict[str, int | str]:
+     """Parse a comma-separated name and score."""
+-    score_text, name = value.split(",")
+-    return {"name": name, "score": int(score_text)}
++    name, score_text = value.split(",")
++    return {"name": name.strip(), "score": int(score_text.strip())}

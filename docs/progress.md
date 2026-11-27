@@ -59,6 +59,13 @@
 - Added optional `model_usage` and `file_changes` artifacts without changing public runner signatures. Legacy task-invocation fields retain explicit semantics, and old reports are not backfilled.
 - Full network-free regression: `92 passed in 96.04s`. Synthetic usage in tests is not real token spend; prices and provider HTTP request counts remain unknown. Teaching review: `docs/usage-and-scope-v1.md`.
 
+## 2026-11-27 — interview showcase
+
+- Added `uv run python -m evals.showcase`, an offline replay of the recorded CSV Recovery case. It runs the fixture before and after the recorded repair in a temporary workspace and displays the historical Policy decision, file scope, model usage and diff; it makes no model calls.
+- Verified the archived `run.json` SHA-256 and normalized diff content against the local historical run. The displayed historical evidence is one run: first hidden tests `2 failed`, final tests `2 passed`, only `row.py` changed, and Recovery Middleware retries were `0`.
+- Updated the README and current roadmap to lead with the runnable demo. Holdout v2 and OS-level isolation are deferred unless the project needs independent generalization or isolation claims.
+- The demo command completed successfully. The existing full offline suite had previously passed `185` tests at the Stage B commit; a repeated full-suite run in the showcase worktree was stopped after unusually slow subprocess tests, so it is not recorded as a completed pass for this update.
+
 ## Next (historical backlog)
 
 - Preserve the 10-task Baseline matrix as the comparison set for the first enhanced Harness version.
