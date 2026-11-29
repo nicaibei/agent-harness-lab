@@ -109,11 +109,11 @@ StateBackend 将文件放进 Agent state，因此与图状态及 thread 生命�
 
 ## 从哪里读代码
 
-- [libs/ARCHITECTURE.md](../libs/ARCHITECTURE.md)：仓库维护者写的整体架构地图。
-- [graph.py](../libs/deepagents/deepagents/graph.py)：create_deep_agent 如何组装 graph。
-- [filesystem middleware](../libs/deepagents/deepagents/middleware/filesystem.py)：文件工具如何被创建、过滤并连接到 backend。
-- [backend protocol](../libs/deepagents/deepagents/backends/protocol.py)：后端契约、操作结果类型及命令执行能力协议。
-- [backends](../libs/deepagents/deepagents/backends/)：具体存储、路由和 sandbox 实现。
+- [Deep Agents 架构地图](https://github.com/langchain-ai/deepagents/blob/220aff708682ad0883469a00531e5c4d958b47ec/libs/ARCHITECTURE.md)：上游仓库维护者写的整体架构说明。
+- [graph.py](https://github.com/langchain-ai/deepagents/blob/220aff708682ad0883469a00531e5c4d958b47ec/libs/deepagents/deepagents/graph.py)：`create_deep_agent` 如何组装 graph。
+- [filesystem middleware](https://github.com/langchain-ai/deepagents/blob/220aff708682ad0883469a00531e5c4d958b47ec/libs/deepagents/deepagents/middleware/filesystem.py)：文件工具如何被创建、过滤并连接到 backend。
+- [backend protocol](https://github.com/langchain-ai/deepagents/blob/220aff708682ad0883469a00531e5c4d958b47ec/libs/deepagents/deepagents/backends/protocol.py)：后端契约、操作结果类型及命令执行能力协议。
+- [backends](https://github.com/langchain-ai/deepagents/tree/220aff708682ad0883469a00531e5c4d958b47ec/libs/deepagents/deepagents/backends)：具体存储、路由和 sandbox 实现。
 
 ## 面试自测
 

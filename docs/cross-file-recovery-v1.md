@@ -55,7 +55,7 @@ DeepSeek 读取失败输出
 
 ## 真实运行结果
 
-真实运行目录：[20261107T052728Z-a1313c18](../runs/recovery/20261107T052728Z-a1313c18/)
+真实运行目录：`runs/recovery/20261107T052728Z-a1313c18/`（本地原始产物，GitHub 仓库未收录）。
 
 ```text
 baseline_gate=true

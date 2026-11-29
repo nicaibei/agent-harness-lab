@@ -1,6 +1,6 @@
 # Agent Harness 工程师学习与求职项目计划 v2
 
-> 更新时间：2026-11-12
+> 更新时间：2026-11-29
 > 当前执行版本：v2
 > 目标周期：2026-11-08 至 2027-04-15
 > 求职方向：Agent Harness Engineer、Agent Engineer、Agent Platform Engineer、AI Infrastructure Engineer、LLM Runtime Engineer
@@ -10,21 +10,21 @@
 
 这个项目的目标不是证明“模型能修改代码”，而是证明我能设计和验证 Agent Runtime 的控制层。
 
-系统接收结构化 Issue，在隔离工作区内完成代码探索、文件修改、测试运行、失败恢复和结果交付。Harness 负责控制 Agent 的行为边界、运行状态和证据链：
+系统接收结构化 Issue，在临时工作副本中完成代码探索、文件修改、测试运行、失败恢复和结果交付。Harness 通过工具调用 Policy、Recovery 和运行记录控制 Agent 的行为边界与证据链；工作副本不提供操作系统级隔离：
 
     Issue
       ↓
-    任务理解与计划
-      ↓
-    代码探索与文件修改
-      ↓
-    测试与失败分类
+    Agent 生成工具调用
       ↓
     Policy 检查与预算控制
       ↓
-    Recovery、Checkpoint、Interrupt、Resume
+    工具访问临时工作副本或运行测试
       ↓
-    Diff、Trace、测试报告和任务总结
+    测试反馈回到 Agent；工具失败按策略交给 Recovery
+      ↓
+    Checkpoint、Interrupt、Resume 与结构化证据
+      ↓
+    Diff、Trace、正式判定和任务总结
 
 最终要能回答：
 
@@ -32,36 +32,23 @@
 
 ## 当前基线
 
-项目已经超过原计划中“只建立 Baseline”的阶段：
-
-| 能力或实验 | 当前状态 | 证据 |
+| 交付 | 当前状态 | 查看位置 |
 |---|---|---|
-| Baseline Issue-to-PR Agent | 已完成基础版本 | 10 个任务、14 次尝试 |
-| Policy Middleware | 已完成 v1/v2 基础能力 | allowlist、路径、敏感文件、删除和命令风险保护 |
-| Recovery Middleware | 已完成基础能力 | 错误分类、有限重试、循环检测、终止事件 |
-| Checkpoint / Replay | 已完成基础能力 | 运行事件、内存 checkpoint、replay 汇总 |
-| 隐藏测试和故障注入 | 已完成 | Agent 只能通过工具看到测试结果 |
-| 跨文件 Recovery 和消融 | 已完成初版 | 双文件任务和负面案例 |
-| 配置异常 Recovery | 已完成实验 | 3 次重复运行均最终通过 |
-| 启动导入错误 Recovery | 已完成实验，待整理提交 | 3 次有效运行均最终通过 |
-| 正式评测矩阵 | 已启动 | Baseline、Recovery、消融和负面案例报告 |
+| Harness 核心 | 阶段 B 已完成有界验收，包含 Policy、Recovery、Checkpoint/Replay 和 `run.v1` 证据校验 | `harness/`、`agent_app/`、[阶段审计](#阶段审计记录) |
+| 离线演示 | 已完成，可无模型复放一条归档 CSV 运行并重跑前后测试 | [根目录 README](../README.md)、`uv run python -m evals.showcase` |
+| Trace Viewer | 已支持固定历史摘要和本地载入 `run.v1` 与配对正式结果 | [面试演示讲解稿](interview-demo.md)、`showcase/csv-recovery/` |
+| 真实运行 | 已完成一次可从 Windows CLI 启动的 `real-recovery-csv-row` 任务 | [阶段 D 记录](#阶段-d-live-run-工程化) |
+| 实验资料 | 旧报告和失败案例保留作历史证据与回归依据，不构成当前待扩展矩阵 | [文档地图](README.md)、`evals/reports/` |
 
-当前数据说明：
-
-- Baseline：10 个任务、14 次尝试，11 次成功，3 次基础设施失败；
-- 真实 Recovery：24 次运行最终测试全部通过，其中 20 次经历了失败后恢复；
-- 跨文件消融：8 个变体，可以区分单文件修改和完整修复；
-- 负面案例：有 diff 但最终测试失败，证明 diff 不能单独作为成功标准。
-
-这些结果只代表当前受控任务，不能直接推广到大型真实仓库。后续计划要优先补齐任务难度、数据划分、成本延迟和环境错误证据。
+当前最适合讲解的一次真实运行是 `20261129T073936Z-be0418f4`：首次测试 `2 failed`，最终测试 `2 passed`，仅修改 `row.py`；Policy 拒绝 1 次测试前编辑，Recovery Middleware 自动重试为 0。8 次模型响应观察到 29,008 tokens，费用和底层 HTTP 请求数未知。该单次受控样本不代表总体成功率。
 
 ## 面向简历的五条能力主线
 
-1. **Agent Runtime 理解**：能解释 LangGraph State、Runtime、Tool、Middleware、Backend 和 Subagent 的边界与调用链。
-2. **运行时控制与安全**：实现路径白名单、命令风险分级、敏感文件保护、审批和预算控制。
-3. **故障恢复与状态管理**：区分工具、测试、环境和 Harness 错误，支持有限重试、循环检测、Checkpoint、Interrupt、Resume 和 Replay。
-4. **可复现评测**：使用隐藏测试、重复运行、消融实验和 train/holdout，单独统计模型失败与基础设施失败。
-5. **工程交付与解释能力**：提供 CLI、Trace、Docker/CI、架构图、评测报告和面试可讲解的失败案例。
+1. **Agent Runtime 理解**：解释 LangGraph Runtime、LangChain Agent 与 Deep Agents Harness 的边界和调用链。
+2. **工具调用控制**：通过 Middleware 检查工具 allowlist、路径、敏感文件、调用顺序和预算。
+3. **失败反馈与恢复**：区分测试结果与工具失败，展示有限重试、循环检测和明确停止原因。
+4. **运行可观测与结果判定**：保留结构化事件、测试证据、diff、文件范围和正式判定。
+5. **工程交付与讲解**：从 Windows 命令启动离线演示或真实任务，并用单次运行回答实现边界和证据限制。
 
 ## v2 阶段总览
 
@@ -70,34 +57,15 @@
 | A. 重新基线与源码补课 | 是否理解底层 Runtime？ | 已完成：架构图、调用链和源码笔记 |
 | B. Harness 可靠性加固 | 能否保留可信的运行证据？ | 已完成：Policy/Recovery 边界、run.v1 校验、异常产物保存和回归 |
 | C. 可展示交付 | 面试官能否快速看到系统行为？ | 基础交付完成：离线复放、历史摘要和本地载入完整 `run.v1` |
-| D. Live Run 工程化 | 能否从 Windows 环境运行并解释一个真实任务？ | 当前验收：运行现有 `csv-row` 任务，将配对的 `run.v1` 与 formal 结果载入 Viewer，并核对 Policy、测试、范围和最终判定 |
+| D. Live Run 工程化 | 能否从 Windows 环境运行并解释一个真实任务？ | 已完成：真实 `csv-row` 运行生成配对产物，并通过 Viewer 核对 Policy、测试、范围和正式判定 |
 | E. 受控 Harness 优化 | 某项改动是否改善明确目标？ | 暂缓：先有清楚假设和可复用演示，再决定是否优化 |
-| F. 求职交付 | 能否让面试官复现并理解项目？ | README、架构图、演示、真实案例、简历描述和答辩材料 |
+| F. 求职交付 | 能否让面试官复现并理解项目？ | 当前阶段：README、文档地图、架构图、演示和岗位定制简历材料 |
 
-当前执行顺序（2026-11-27）：阶段 A/B 已完成，阶段 C 的离线展示已完成，转入阶段 D 的真实运行交付。沿用已有 CSV 案例与 runner，不增加评测矩阵、holdout、Docker 或沙箱研究。现有历史运行先用于 Viewer 集成验证；任何新的模型运行都要先说明任务、预计调用规模和费用风险。
+当前执行顺序（2026-11-29）：阶段 A/B 已完成，阶段 C 的展示交付和阶段 D 的一次真实运行验收已完成。本轮整理了 README、文档地图、阶段状态和历史引用。当前仍在阶段 F，下一项是把同一条真实运行整理成 Harness 岗与 Agent 开发岗两种简历表述，并准备面试追问依据。Windows 全量测试中的慢速或超时 evaluator 子进程单独记录，不据此改动 Harness 核心。近期不扩展评测矩阵、holdout、Docker 或沙箱研究。
 
-## 当前优先事项
+## 阶段审计记录
 
-### 阶段 A：重新基线与源码补课
-
-- 阅读 ARCHITECTURE.md、create_deep_agent()、filesystem、subagents、summarization、permissions Middleware 和 Backend；
-- 写 docs/architecture.md 与 docs/source-notes.md；
-- 画出 create_deep_agent() 调用链；
-- 解释 run.json、diff.patch、首次测试和最终测试分别证明什么；
-- 复盘配置 Recovery 与启动 Recovery。
-
-通过标准：能够解释模型调用、工具调用、Backend 执行和 Harness 控制分别发生在哪一层。
-
-### 阶段 B：Harness 可靠性加固
-
-- 设计一个离线可复现的第三方依赖缺失或版本冲突 fixture；
-- 将业务逻辑、工具、Policy、依赖环境、Harness 存储、超时和预算错误分开分类；
-- 固定 run.json、diff.patch、事件和 test_runs 的 schema；
-- 记录任务版本、代码版本、模型配置、测试命令和运行时间；
-- 确保非 JSON 消息、部分输出和异常退出不会导致报告保存崩溃；
-- 验证 Recovery 不会绕过 Policy，也不会无限重试。
-
-通过标准：至少五类失败有稳定分类，且每类都有离线回归或明确的证据边界。
+阶段 A（源码补课）和阶段 B（Harness 可靠性加固）已完成。下面保留阶段 B 的验收记录和证据边界，作为实现审查资料，不是当前待办清单。
 
 #### 阶段 B 交付核查（2026-11-15，2026-11-26 收尾）
 
@@ -110,7 +78,7 @@
 | 异常与部分输出 | 覆盖 runner 可恢复的异常边界 | 两个 runner 会保存图初始化、workspace 复制、工作区快照和 checkpoint 摘要异常；坏测试记录保留顺序并阻止成功误判；sidecar 写失败记录于 run.json。run.json 主文件系统本身失效时无法由同一存储报告；环境预检发生于 run_id 创建前也不会生成运行产物。 |
 | Recovery 与 Policy | 已覆盖当前顺序调用场景 | Baseline 和 Recovery runner 均使用 `[recovery, policy]`；真实 Agent 图离线覆盖每次重试的预算检查、禁止工具及两种超时形式，另有有限重试和重复调用限制测试。并发和其他 Middleware 组合未验证，参见 `docs/recovery-integration.md`。 |
 
-本次专项回归 `101 passed`。另用构造的离线记录复现：首次失败、第二次通过、第三条消息损坏时，Recovery runner 的末次通过判定会沿用第二条，formal runner 随后可能返回 `task_success=true`。没有调用模型。下一步先修复测试记录和最终判定的证据完整性，再核查 Policy/Recovery 组合，补齐复现元数据；完成前不宣称阶段 B 全部交付。
+阶段 B 收尾前的专项回归 `101 passed`。当时曾用离线记录发现末条测试记录损坏时可能沿用之前的通过结果。该问题已在阶段 B 收尾中修复，后续 writer 校验、测试证据完整性和 formal 判定记录见下文。没有调用模型。
 
 后续已修复测试记录完整性：Baseline 与 Recovery 保留原始测试顺序，新增 `test_evidence_status`；formal 对不完整或矛盾的测试证据输出 `task_success=null`。Baseline 汇总单独统计证据不完整，历史报告未重算。
 
@@ -128,7 +96,7 @@ Baseline 原 Middleware 顺序曾使自动重试跳过第二次 Policy 预算检
 
 ### 阶段 C：可展示交付
 
-当前先把已有能力整理成面试官可以直接运行和审查的成果：
+本阶段已完成基础交付：
 
 - 一条命令运行离线演示，不要求 API Key；
 - 输出修复前失败、Policy 决策、修复后通过、文件范围和真实 diff；
@@ -146,11 +114,15 @@ holdout v1 已有历史暴露，保留为历史回归。只有将来需要声称
 
 ### 阶段 D：Live Run 工程化
 
-当前交付验收使用 `uv run python -m evals.formal_runner --run-model real-recovery-csv-row`。正式 runner 会把 `formal-result.json` 与 `run.json` 写在本次运行目录中。Viewer 配对两份记录时核对任务 ID、运行 ID、完成状态和测试状态，再显示范围与正式判定。运行前说明一次任务的预期调用规模与费用未知风险；不把它作为新增评测样本，也不据此更新成功率。没有真实阻塞就不改 Harness 核心。
+已完成一次 `real-recovery-csv-row` 真实任务。run ID 为 `20261129T073936Z-be0418f4`，正式产物和 `run.json` 配对保存于主仓库 `runs/recovery/`。首次测试 `2 failed`，最终测试 `2 passed`，仅修改 `row.py`，正式判定及文件范围均通过。Policy 拒绝 1 次测试前编辑，Recovery 自动重试为 0。8 次模型响应共观测到 29,008 tokens，实际费用和底层 HTTP 请求数未知。该运行是单个受控样本，不据此更新成功率。
 
 ### 阶段 E：受控 Harness 优化
 
 暂缓自动调参。启动前要有明确、可讲解的假设，说明要改善哪一种行为、怎样观察改善、成本上限及回滚条件。历史 Recovery 与 Policy 回归可作为保护检查，但不把已暴露任务称为 blind holdout。
+
+### 阶段 F：求职交付
+
+项目首页、文档地图、架构图、离线演示和一次真实运行已有可审查版本。当前待完成的是 Harness 岗与 Agent 开发岗的简历表述和面试问答；每条主张都要指向对应实现、回归测试或具体运行记录。只有这些材料暴露出明确能力缺口时，才据此规划项目升级。
 
 ## 求职交付和硬性约束
 
@@ -174,46 +146,12 @@ holdout v1 已有历史暴露，保留为历史回归。只有将来需要声称
 - 没有证据支持的指标不进入简历；
 - 暂不扩展复杂 Web UI 和多 Agent。
 
-## 接下来两周
+## 当前待办
 
-### 2026-11-08 至 2026-11-15
-
-- [x] 完成 docs/architecture.md；
-- [x] 完成 docs/source-notes.md；
-- [x] 画出 create_deep_agent() 调用链；
-- [x] 复盘配置与启动 Recovery；
-- [ ] 检查启动 Recovery 改动、测试和报告；
-- [x] 完成一次真实 DeepSeek SDK 模块迁移调用；后续按调用次数规则控制授权。
-
-### 2026-11-16 至 2026-11-29
-
-- [x] 设计并实现依赖缺失 fixture；
-- [x] 完成离线失败和环境错误分类；
-- [x] 增加环境失败后的 Policy 停止策略和 Recovery 分类；
-- [x] 增加 Harness 自身失败的回归测试；
-- [x] 完成受控离线依赖准备 fixture 和 Agent 图级回归；
-- [x] 完成一次真实环境准备运行并保存独立报告；
-- [x] 完成单包版本冲突 fixture 和离线 Agent 图级回归；
-- [x] 完成一次版本冲突真实运行并保存独立报告；
-- [x] 完成 Checkpoint / Interrupt / Resume v1 离线实验；
-- [x] 完成 Checkpoint 跨进程恢复 v2 离线实验；
-- [x] 固定运行产物 schema 的最终版本；
-- [x] 建立 30 个任务的 train/holdout 正式评估集 v1；
-- [x] 审计正式评测集 v1 的 holdout 历史暴露，并限定其作为历史回归集；
-- [ ] 暂缓 holdout v2：目前先完成演示；仅在需要独立泛化结论时恢复此项；
-- [x] 完成 3 个 train 任务的真实模型 runner 冒烟运行；
-- [x] 完成四项 train Recovery 真实重复评测，保存首次/最终测试、Policy 拒绝及范围审计证据；
-- [x] 采集模型回调与 token usage，并把范围检查接入正式 runner（92 项离线回归；不代表底层 HTTP 次数）；
-- [x] 完成单次真实 usage 冒烟：8 个模型响应均有 usage，任务通过隐藏测试和范围检查；
-- [x] 离线实现缓存明细采集和显式价格区间费用估算，区分估算与实际账单；
-- [x] 验证一次真实模型的缓存字段经 LangChain 回调采集完整；
-- [ ] 核验价格历史有效期，并与供应商实际扣费对照；
-- [x] 完成一次真实 SDK 模块迁移验证（CompositeBackend 路由边界）；
-- [x] 完成一次真实 DeepSeek SDK 模块迁移运行并保留独立证据；
-- [x] 完成 FilesystemMiddleware 权限边界迁移的离线真实模块实验；
-- [x] 完成一次 FilesystemMiddleware 权限迁移真实模型运行，并保留独立运行产物；
-- [x] 复盘环境停止与环境准备两个实验的边界，见 `docs/environment-stop-and-preparation-review-v1.md`；
-- [x] 评估是否需要多包传递依赖实验：现阶段暂不新增，能力边界见环境实验复盘；
+- [x] 整理 README 与文档地图，提供离线演示、Viewer、真实运行和证据边界入口。
+- [x] 在 README 加入 Runtime、Policy/Recovery、工具、运行产物和 Viewer 的架构图。
+- [ ] 分别整理 Harness 岗与 Agent 开发岗的简历描述，并逐条链接实现和证据。
+- [ ] 需要声明全量测试状态前，单独定位 Windows evaluator 子进程慢速或超时问题；未完成前不报告全量通过。
 
 ## 项目最终表达
 

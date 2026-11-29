@@ -25,9 +25,9 @@
 
 对应运行证据：
 
-- [normalize-title 基线门 run.json](../runs/recovery/20261106T121015Z-8c84a761/run.json)
-- [fractional-tax run.json](../runs/recovery/20261106T123415Z-1a6d6c39/run.json)
-- [parse-percent run.json](../runs/recovery/20261106T123510Z-ecc63577/run.json)
+- normalize-title 基线门：本地原始产物 `runs/recovery/20261106T121015Z-8c84a761/run.json`。
+- fractional-tax：本地原始产物 `runs/recovery/20261106T123415Z-1a6d6c39/run.json`。
+- parse-percent：本地原始产物 `runs/recovery/20261106T123510Z-ecc63577/run.json`。
 
 ## 任务结果
 

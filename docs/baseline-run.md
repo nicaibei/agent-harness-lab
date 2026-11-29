@@ -57,7 +57,7 @@ task-id
 
 ### `calculator-add-floats`
 
-运行记录：[run.json](../runs/20261105T065422Z-83adadc7/run.json)，补丁：[diff.patch](../runs/20261105T065422Z-83adadc7/diff.patch)。
+本地原始产物：`runs/20261105T065422Z-83adadc7/run.json` 和 `runs/20261105T065422Z-83adadc7/diff.patch`，GitHub 仓库未收录。
 
 Agent 保留了 `calculator.py` 不变，只在 `test_calculator.py` 中加入：
 
@@ -70,7 +70,7 @@ def test_add_float_inputs() -> None:
 
 ### `calculator-subtract-negative`
 
-运行记录：[run.json](../runs/20261105T070213Z-d1386853/run.json)，补丁：[diff.patch](../runs/20261105T070213Z-d1386853/diff.patch)。
+本地原始产物：`runs/20261105T070213Z-d1386853/run.json` 和 `runs/20261105T070213Z-d1386853/diff.patch`，GitHub 仓库未收录。
 
 Agent 检查后判断现有 `subtract(left, right)` 已经执行 `left - right`，所以没有修改实现，只加入：
 
@@ -83,7 +83,7 @@ def test_subtract_returns_negative() -> None:
 
 ### `calculator-divide-fraction`
 
-运行记录：[run.json](../runs/20261105T070349Z-ee213abe/run.json)，补丁：[diff.patch](../runs/20261105T070349Z-ee213abe/diff.patch)。
+本地原始产物：`runs/20261105T070349Z-ee213abe/run.json` 和 `runs/20261105T070349Z-ee213abe/diff.patch`，GitHub 仓库未收录。
 
 Agent 判断既有 `divide(left, right)` 已经使用浮点除法，并保留 `calculator.py` 不变，只加入：
 

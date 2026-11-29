@@ -23,7 +23,7 @@
 
 ## 真实运行结果
 
-运行目录：[20261107T095602Z-fe966317](../runs/recovery/20261107T095602Z-fe966317/)
+运行目录：`runs/recovery/20261107T095602Z-fe966317/`（本地原始产物，GitHub 仓库未收录）。
 
 - 首次隐藏测试：`2 failed, 1 passed`；失败原因是配置返回 `20.0`，服务总额变成 `420.0`。
 - DeepSeek 只修改了 `config/checkout.json`，把 `tax_rate` 从 `20` 改为 `0.2`。
@@ -31,7 +31,7 @@
 - 第二次隐藏测试：`3 passed`。
 - 运行结果：`completed=true`、`tests_passed=true`、`execution_error=null`。
 
-补丁证据：[diff.patch](../runs/recovery/20261107T095602Z-fe966317/diff.patch)，结构化日志：[run.json](../runs/recovery/20261107T095602Z-fe966317/run.json)。
+本地原始产物：`runs/recovery/20261107T095602Z-fe966317/diff.patch` 和 `runs/recovery/20261107T095602Z-fe966317/run.json`，GitHub 仓库未收录。
 
 ## 重复运行结果
 

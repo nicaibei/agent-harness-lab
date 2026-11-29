@@ -1,5 +1,13 @@
 # Agent Harness Lab 对话交接文档
 
+> **当前状态（2026-11-29）**
+>
+> 本文其余章节是历史实验记录，部分分支、日期和状态只反映当时情况。当前代码分支是 `nicaibei/evals/interview-showcase-d`，提交 `5ac7e75`，与 GitHub 跟踪分支同步。项目首页和文档入口分别以根 `README.md`、`docs/README.md` 为准。
+>
+> 阶段 C 展示交付和阶段 D 一次真实 `csv-row` 运行已完成。运行 ID `20261129T073936Z-be0418f4` 的 `run.json` 与 `formal-result.json` 位于主仓库 `D:\langgraph_learning\agent-harness-lab\runs\recovery\20261129T073936Z-be0418f4\`。运行首次测试 `2 failed`、最终 `2 passed`，仅修改 `row.py`，正式判定通过，Policy 拒绝 1 次测试前编辑，Recovery 自动重试为 0。
+>
+> 当前主线是求职材料整理和文档入口维护。Windows 全量测试中有慢速或超时的跨进程 evaluator 集成测试，相关问题需单独诊断，不据此直接修改 Harness 核心。不要按下方旧实验状态重复已完成的模型运行。
+
 本文档用于把当前对话的实验状态交给下一个对话。下一个对话应先阅读本文档，再继续实验，避免重复运行已经完成的模型任务或误判 GitHub 状态。
 
 ## 1. 项目身份
