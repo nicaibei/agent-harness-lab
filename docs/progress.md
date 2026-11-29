@@ -1,5 +1,14 @@
 # Progress
 
+## 2026-11-29 — project entry points and live run
+
+- Reorganized the project homepage around the current offline demo, live-run command, code entry points, and evidence limits.
+- Added `docs/README.md` as a map for current docs, implementation notes, and historical experiment evidence.
+- Reconciled the current plan with the latest delivery, repaired links to ignored local run artifacts, and pinned Deep Agents source references to the checked commit.
+- Completed one real `real-recovery-csv-row` run with the formal runner. Run ID `20261129T073936Z-be0418f4` produced paired `run.json` and `formal-result.json` artifacts.
+- The run recorded initial `2 failed`, final `2 passed`, one baseline-gate Policy denial, only `row.py` changed, zero automatic Recovery retries, and 29,008 observed tokens across eight model responses. Actual cost and provider HTTP request count remain unknown.
+- The focused formal-runner, Policy, and showcase regressions pass. The full Windows suite includes slow or timing-out subprocess evaluator integrations. Diagnose those separately from the current showcase delivery.
+
 ## 2026-11-05
 
 - Created the personal agent-harness-lab repository.
@@ -58,6 +67,13 @@
 - Added SHA-256 file snapshots covering empty files, deletions and binary changes. Formal train results now automatically apply the manifest allowlist and require a nonempty allowed change; a passing test suite with an unlisted file is unsuccessful.
 - Added optional `model_usage` and `file_changes` artifacts without changing public runner signatures. Legacy task-invocation fields retain explicit semantics, and old reports are not backfilled.
 - Full network-free regression: `92 passed in 96.04s`. Synthetic usage in tests is not real token spend; prices and provider HTTP request counts remain unknown. Teaching review: `docs/usage-and-scope-v1.md`.
+
+## 2026-11-27 — interview showcase
+
+- Added `uv run python -m evals.showcase`, an offline replay of the recorded CSV Recovery case. It runs the fixture before and after the recorded repair in a temporary workspace and displays the historical Policy decision, file scope, model usage and diff; it makes no model calls.
+- Verified the archived `run.json` SHA-256 and normalized diff content against the local historical run. The displayed historical evidence is one run: first hidden tests `2 failed`, final tests `2 passed`, only `row.py` changed, and Recovery Middleware retries were `0`.
+- Updated the README and current roadmap to lead with the runnable demo. Holdout v2 and OS-level isolation are deferred unless the project needs independent generalization or isolation claims.
+- The demo command completed successfully. The existing full offline suite had previously passed `185` tests at the Stage B commit; a repeated full-suite run in the showcase worktree was stopped after unusually slow subprocess tests, so it is not recorded as a completed pass for this update.
 
 ## Next (historical backlog)
 

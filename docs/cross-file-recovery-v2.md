@@ -35,7 +35,7 @@ to_celsius(parse_reading("20 C")) == 20.0
 
 ## 真实运行结果
 
-真实运行目录：[20261107T070150Z-d2125766](../runs/recovery/20261107T070150Z-d2125766/)
+真实运行目录：`runs/recovery/20261107T070150Z-d2125766/`（本地原始产物，GitHub 仓库未收录）。
 
 ```text
 baseline_gate=true

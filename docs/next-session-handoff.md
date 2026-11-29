@@ -1,5 +1,13 @@
 # Agent Harness Lab 对话交接文档
 
+> **当前状态（2026-11-29）**
+>
+> 本文其余章节是历史实验记录，部分分支、日期和状态只反映当时情况。当前代码分支是 `nicaibei/evals/interview-showcase-d`，提交 `5ac7e75`，与 GitHub 跟踪分支同步。项目首页和文档入口分别以根 `README.md`、`docs/README.md` 为准。
+>
+> 阶段 C 展示交付和阶段 D 一次真实 `csv-row` 运行已完成。运行 ID `20261129T073936Z-be0418f4` 的 `run.json` 与 `formal-result.json` 位于主仓库 `D:\langgraph_learning\agent-harness-lab\runs\recovery\20261129T073936Z-be0418f4\`。运行首次测试 `2 failed`、最终 `2 passed`，仅修改 `row.py`，正式判定通过，Policy 拒绝 1 次测试前编辑，Recovery 自动重试为 0。
+>
+> 当前主线是求职材料整理和文档入口维护。Windows 全量测试中有慢速或超时的跨进程 evaluator 集成测试，相关问题需单独诊断，不据此直接修改 Harness 核心。不要按下方旧实验状态重复已完成的模型运行。
+
 本文档用于把当前对话的实验状态交给下一个对话。下一个对话应先阅读本文档，再继续实验，避免重复运行已经完成的模型任务或误判 GitHub 状态。
 
 ## 1. 项目身份
@@ -379,3 +387,7 @@ usage 使用 LangChain 模型回调，优先标准 `usage_metadata`，回退 pro
 随后核查实际 Middleware 顺序：Baseline 原 `[policy, recovery]` 在自动重试时不再经过 Policy，预算为 1 时仍执行工具两次；Recovery runner 的 `[recovery, policy]` 正确检查重试。Baseline 已调整为同样顺序，Policy 对要求基线测试的工具抛异常场景补记首次放行事件。两个真实 runner 的离线 Agent 图覆盖预算 1/2、禁止工具、超时返回与抛异常，`12 passed`；相关 Policy、Recovery、依赖和产物回归 `73 passed`，全量离线回归 `170 passed`。顺序调用证据不能证明并发或任意 Middleware 组合，工具报错前可能已有副作用；未调用模型或改写历史记录。详情见 `docs/recovery-integration.md`。下一步处理运行复现元数据。
 
 随后为新的 Baseline 和 Recovery 运行添加 `reproducibility.v1`，记录起始任务文本、workspace 和 Recovery evaluator 的内容指纹、可用的 Git HEAD/工作区状态、模型标识、配置的测试命令与 Python 版本。Git 或 evaluator 不可读时为未知；Git HEAD 不包含未提交内容，状态不覆盖忽略文件，指纹无法还原任务或固定全部依赖，采样参数和服务端版本仍未知。测试命令只表示配置，不证明实际执行。专项离线回归 `61 passed`，全量 `171 passed`；全量启动后补充 evaluator 哈希和密钥不落盘断言，针对性复测 `2 passed`。未调用真实模型或回填历史记录。详见 `docs/run-artifact-schema-v1.md`。
+
+2026-11-26 完成阶段 B 收尾：`validate_run_report()` 现在在 writer 保存新 `run.v1` 前校验必需字段、类型以及 event/replay envelope；formal 和 Baseline 汇总拒绝结构不合法的已版本化产物。Baseline/Recovery 会将 workspace copy、Agent graph 初始化、快照和 checkpoint 摘要错误写入事件及可用的主报告；`workspace_snapshot_status` 区分各类采集状态；diff/checkpoint/replay sidecar 写失败时记录 `artifact_mirror_errors`，主 `run.json` 使用临时文件替换。运行前 API 配置校验失败不会创建 run，且若主 `run.json` 存储自身不可写，同一存储无法报告这一故障，这是明确边界。
+
+复现元数据增加 tracked diff SHA-256 和未忽略未跟踪文件清单/内容哈希；忽略文件不读取，哈希仍不可还原源文件。provider 版本、默认采样参数和完整依赖锁定未知。收尾专项 `80 passed`，全量离线回归 `185 passed`。阶段 B 的最低验收标准已达到，但不代表生产就绪。下一步进入阶段 C：先冻结 Harness，解决 holdout v2 的未见任务管理和工作区代码执行隔离，再执行正式基线。代码改动仍待用户决定是否提交/推送。

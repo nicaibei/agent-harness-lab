@@ -1,114 +1,81 @@
 # Agent Harness Lab
 
-面向 Agent 开发工程师和 Agent Harness 工程师的长期实践项目。
+面向 Agent Harness Engineer 和 Agent Engineer 的代码任务运行时项目。项目基于 Deep Agents、LangChain 和 LangGraph，研究 Agent 如何在受控工作区中探索代码、调用测试、处理失败，并留下可以复查的运行证据。
 
-本项目以 Deep Agents 为参考，逐步实现一个面向真实代码仓库的 Issue-to-PR Agent Harness：
+项目重点是 Harness 层的工程能力：
 
-~~~text
-Issue
-  -> 读取代码
-  -> 制定任务计划
-  -> 修改文件
-  -> 运行测试
-  -> 分析失败并恢复
-  -> 输出 diff、日志和评测结果
-~~~
+- `PolicyMiddleware` 在工具执行前检查 allowlist、路径、敏感文件、命令风险和调用预算
+- 基线测试门要求 Agent 在第一次文件修改前先获得测试反馈
+- `RecoveryMiddleware` 对工具失败分类、有限重试并记录终止原因
+- runner 保存 `run.v1`、测试记录、事件、文件范围、diff、checkpoint 和模型用量
+- formal runner 把原始运行记录与 `formal-result.json` 配对，判定测试、范围和任务结果
 
-## 当前进度
+一次运行的主要边界如下：
 
-- [x] Backend CRUD、路径映射和 CompositeBackend 路由实验
-- [x] 最小 Issue-to-PR Baseline（10 个任务已完成）
-- [x] Policy Middleware v1/v2
-- [x] Recovery Middleware v1
-- [x] Checkpoint/Replay v1（内存 checkpoint、工具边界恢复、事件 replay）
-- [x] 离线评测与失败分类 v1
-- [x] 故障注入与 Recovery 纠错评测 v1
-- [x] 真实 DeepSeek 隐藏评测与基线测试门 v1
-- [x] 真实 Recovery 矩阵 v1（3 个失败后恢复任务）
-- [x] 基线测试门 A/B 对照 v1
-- [x] 基线测试门扩展对照 v2
-- [x] 跨文件 Recovery fixture 离线验证 v1
-- [x] 跨文件 Recovery 真实运行 v1
-- [x] 跨文件 Recovery fixture 离线验证 v2
-- [x] 跨文件 Recovery 真实运行 v2
-- [x] 跨文件文件级消融 v1
-- [x] 跨文件负面案例 v1
-- [x] 正式评测矩阵 v1
-- [x] 扩展任务集 v1（7 个任务、6 类错误）
-- [x] 仓库形态 Recovery fixture 离线验证 v1
-- [x] 仓库形态 Recovery 真实运行 v1
-- [ ] 任务评测集和对比实验
+```mermaid
+flowchart LR
+    Issue --> Agent[Deep Agents / LangGraph Agent]
+    Agent -->|工具调用| Policy[Policy Middleware]
+    Policy -->|允许| Tools[文件工具与固定测试工具]
+    Policy -->|拒绝| Agent
+    Tools -->|结果| Agent
+    Tools -->|工具失败| Recovery[Recovery Middleware]
+    Recovery -->|重试时重新检查| Policy
+    Recovery -->|停止或返回结果| Agent
+    Tools --> Workspace[临时工作副本]
+    Workspace --> Runner[运行事件、测试证据与 diff]
+    Runner --> RunArtifact[run.json]
+    RunArtifact --> Formal[formal runner]
+    Formal --> Verdict[formal-result.json]
+    RunArtifact --> Viewer[Trace Viewer]
+    Verdict --> Viewer
+```
 
-## 目录结构
+## 从这里开始
 
-~~~text
-agent-harness-lab/
-├── agent_app/   # Agent 应用入口和任务编排
-├── harness/     # Context、Policy、Recovery、Replay 等 Harness 能力
-├── evals/       # 任务集、运行器和评测报告
-├── tests/       # 单元测试和集成测试
-├── docs/        # 架构笔记、实验记录和设计决策
-└── pyproject.toml
-~~~
+需要 Windows PowerShell、Python 3.11–3.13 和 `uv`。安装依赖并运行离线演示：
 
-## 学习原则
-
-每个新能力都要回答三个问题：
-
-1. 它解决了哪一种 Agent 失败模式？
-2. 如何用实验或测试证明它有效？
-3. 为什么它应该属于 Harness 层，而不是普通 Tool 层？
-
-完整的阶段复盘和学习过程记录见 [docs/learning-process.md](docs/learning-process.md)。
-
-可以用下面的命令从已有 `runs/` 产物生成评测汇总：
-
-~~~powershell
-python -m evals.report --runs-dir runs --output-dir evals/reports
-~~~
-
-## 当前实验
-
-Backend 实验位于：
-
-- docs/backend_experiment.py
-- docs/backend-experiment-report.md
-
-该实验不依赖模型或 API Key，验证 StateBackend、FilesystemBackend 和 CompositeBackend 的存储、路径和路由行为。
-
-## 运行最小 Baseline
-
-Baseline 通过 DeepSeek 的 OpenAI 兼容接口调用模型。先在 DeepSeek 控制台创建 API Key，并确认账号可以使用要配置的模型。准备 Python 3.11+ 和 uv 后，在仓库根目录运行：
-
-~~~powershell
+```powershell
 uv sync --all-groups
-Copy-Item .env.example .env
-~~~
+uv run python -m evals.showcase
+```
 
-首次运行前编辑仓库根目录的 .env，填入你自己的 DeepSeek API Key 和模型 ID：
+离线演示不调用模型。它在临时目录复放归档运行 `20261113T051810Z-3e4b0c24` 的 CSV 修复结果，预期从 `2 failed` 到 `2 passed`，并展示历史 Policy 拒绝、`row.py` diff 和正式判定。这是固定历史记录的离线复放，不是新的模型运行。
 
-~~~dotenv
-DEEPSEEK_API_KEY=your-deepseek-api-key
-DEEPSEEK_MODEL=deepseek-flash
-DEEPSEEK_BASE_URL=https://api.deepseek.com
-~~~
+启动交互式 Viewer：
 
-之后每次只需运行：
+```powershell
+uv run python -m http.server 8765 --bind 127.0.0.1
+```
 
-~~~powershell
-uv run agent-harness --task-id calculator-add-floats
-~~~
+打开 <http://127.0.0.1:8765/showcase/csv-recovery/>。页面默认展示历史摘要。载入本地 `run.json` 可检查完整事件、测试输出和 diff；同时载入匹配的 `formal-result.json` 可查看文件范围和正式判定。文件只在浏览器本地读取。
 
-默认 Base URL 使用 DeepSeek 官方 OpenAI 兼容接口。如果你的账号使用代理或兼容网关，请将 DEEPSEEK_BASE_URL 设置为对应地址。DEEPSEEK_MODEL 必须填写该账号可用的模型 ID。
+## 运行真实任务
 
-本地 .env 已加入 .gitignore，不会被 Git 跟踪。不要把真实 API Key 写进 .env.example 或提交到仓库。
+需要 `.env` 中有可用的 DeepSeek 配置。该命令会产生模型用量：
 
-Agent 会把 toy 项目复制到 runs/<run-id>/workspace/，在副本中工作。它只能使用 Deep Agents 文件工具和固定的 pytest 工具，不接收任意 shell 命令。每次运行生成 diff.patch 和 run.json。
+```powershell
+uv run python -m evals.formal_runner --run-model real-recovery-csv-row
+```
 
-Baseline 运行现在接入了 Policy 和 Recovery Middleware：工具调用必须通过 allowlist，文件路径拒绝路径穿越和敏感文件，删除与未知工具默认拒绝，单次运行最多允许 30 次工具调用；暂时性工具错误会有限重试，参数错误和测试失败会交回 Agent，重复调用会被阻断。策略和恢复事件都会写入 `run.json.events`。这些机制属于工具调用级保护和恢复控制，不等同于操作系统沙箱。
+runner 会在同一个运行目录写入 `run.json` 和 `formal-result.json`，并打印两者路径。最近一次真实运行是 `20261129T073936Z-be0418f4`：首次测试 `2 failed`，最终 `2 passed`，Policy 拒绝了 1 次测试前编辑，只修改 `row.py`，Recovery 自动重试为 `0`，正式结果和文件范围均通过。8 次模型响应共观测到 29,008 tokens，费用和底层 HTTP 请求数未知。该单次受控任务不代表总体成功率或复杂仓库表现。
 
-默认任务项目位于 examples/tiny_python_project/。10 条可重复任务定义在 evals/tasks.json。本机无 API Key 时仍可运行离线测试：
+## 核心入口
 
-~~~powershell
-uv run pytest
-~~~
+```text
+agent_app/baseline.py       Baseline Agent 运行入口
+harness/policy.py           工具调用 Policy
+harness/recovery.py         失败分类和有限 Recovery
+harness/checkpoint.py       Checkpoint 与 Replay
+evals/real_recovery.py      隐藏测试 Recovery runner
+evals/formal_runner.py      正式结果与文件范围判定
+evals/showcase.py           离线演示复放
+showcase/csv-recovery/      中文 Trace Viewer
+tests/                      单元、图级和 runner 回归
+```
+
+详细文档入口见 [文档地图](docs/README.md)。面试演示和追问依据见 [面试讲解稿](docs/interview-demo.md)。当前阶段与验收门槛见 [项目计划](docs/agent-harness-learning-plan.md)。
+
+## 范围与证据
+
+当前 Viewer 能展示一条真实运行的原始事件和配对正式判定。历史 CSV 样本中，修复由 Agent 根据测试反馈完成，Recovery Middleware 自动重试为 `0`。项目展示工具调用级 Policy 和工作副本，不声称操作系统级安全隔离。历史评测和失败案例保留在 `evals/reports/`，用于解释设计和回归，不作为当前新实验计划。

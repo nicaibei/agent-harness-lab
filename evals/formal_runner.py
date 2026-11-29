@@ -16,6 +16,7 @@ from typing import Literal
 from evals.formal_task_manifest import FormalTaskSpec, load_manifest
 from harness.file_scope import assess_file_scope
 from harness.pricing import estimate_cost
+from harness.schema import RUN_SCHEMA_VERSION, validate_run_report
 
 
 PLAN_SCHEMA_VERSION = "formal-plan.v1"
@@ -142,6 +143,7 @@ def run_model_task(
     return {
         "schema_version": MODEL_RESULT_SCHEMA_VERSION,
         "task_id": task.task_id,
+        "run_id": report.get("run_id"),
         "split": task.split,
         "run_dir": str(run_dir),
         "run_artifact": str(report_path),
@@ -182,6 +184,10 @@ def _assess_model_result(task: FormalTaskSpec, report: dict[str, object]) -> dic
     first = evidence["first_test_passed"]
     first_failed = not first if first is not None else None
     evaluator_failed = evidence["evaluation_status"] == "evaluator_failure"
+    invalid_artifact = (
+        report.get("schema_version") == RUN_SCHEMA_VERSION
+        and bool(validate_run_report(report))
+    )
     incomplete = (
         not evidence["test_records_complete"]
         or report.get("test_evidence_status") == "incomplete"
@@ -199,7 +205,9 @@ def _assess_model_result(task: FormalTaskSpec, report: dict[str, object]) -> dic
         success = None if scope["diff_scope_valid"] is None else (
             scope["diff_scope_valid"] is True and bool(scope["changed_files"])
         )
-    if evaluator_failed:
+    if invalid_artifact:
+        success = None
+    elif evaluator_failed:
         success = None
     elif incomplete and report.get("completed") is True:
         success = None
@@ -207,7 +215,8 @@ def _assess_model_result(task: FormalTaskSpec, report: dict[str, object]) -> dic
         **scope,
         "first_test_failed": first_failed,
         "task_success": success,
-        "evaluation_status": ("evaluator_failure" if evaluator_failed else
+        "evaluation_status": ("invalid_run_artifact" if invalid_artifact else
+                              "evaluator_failure" if evaluator_failed else
                               "incomplete_test_evidence" if incomplete else "no_evaluator_failure_observed"),
     }
 
@@ -221,13 +230,13 @@ def write_plan(plan: dict[str, object], output: Path) -> Path:
 
 def main() -> None:
     """Write an offline execution plan without calling a model."""
-    parser = argparse.ArgumentParser(description="Build the formal evaluation execution plan.")
+    parser = argparse.ArgumentParser(description="Build a formal plan or run one train task.")
     parser.add_argument("--split", choices=("train", "holdout"))
     parser.add_argument("--pricing", type=Path, help="Explicit JSON price interval for an estimate.")
     parser.add_argument(
         "--output",
         type=Path,
-        default=Path("evals/reports/formal-run-plan-v1.json"),
+        help="Output path. Model results default beside their unique run artifact.",
     )
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument(
@@ -238,12 +247,12 @@ def main() -> None:
     actions.add_argument(
         "--run-model",
         metavar="TASK_ID",
-        help="Run exactly one authorized train agent_model task; no automatic retry.",
+        help="Run one train agent_model task and save its formal result beside the run artifact.",
     )
     args = parser.parse_args()
     if args.run_offline:
         result = run_offline_tasks(split=args.split)
-        output = write_plan(result, args.output)
+        output = write_plan(result, args.output or Path("evals/reports/formal-run-plan-v1.json"))
         print(f"Offline tasks: {output}")
         print(f"Passed: {result['passed']}/{result['task_count']}; model calls: 0")
         return
@@ -254,15 +263,16 @@ def main() -> None:
         if pricing_data is not None and not isinstance(pricing_data, dict):
             parser.error("Pricing JSON must contain an object.")
         result = run_model_task(args.run_model, pricing=pricing_data)
-        output = write_plan(result, args.output)
+        output = write_plan(result, args.output or Path(result["run_dir"]) / "formal-result.json")
         print(f"Model result: {output}")
+        print(f"Run artifact: {result['run_artifact']}")
         print(
             f"Task: {result['task_id']}; tests_passed: {result['tests_passed']}; "
             f"task_success: {result['task_success']}; diff_scope_valid: {result['diff_scope_valid']}"
         )
         return
     plan = build_plan(split=args.split)
-    output = write_plan(plan, args.output)
+    output = write_plan(plan, args.output or Path("evals/reports/formal-run-plan-v1.json"))
     print(f"Formal plan: {output}")
     print(f"Tasks: {plan['task_count']}; model calls scheduled: {plan['model_calls_scheduled']}")
 

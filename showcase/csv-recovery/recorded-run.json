@@ -1,0 +1,78 @@
+{
+  "schema_version": "showcase-replay.v1",
+  "source_artifact_schema": "run.v1",
+  "source_run_sha256": "41bd8c74e35920fe9c52d48219f07fae467bfc0c7615be1ad351a300f138dde6",
+  "run_id": "20261113T051810Z-3e4b0c24",
+  "task_id": "real-recovery-csv-row",
+  "run_date": "2026-11-13",
+  "model": "deepseek-flash",
+  "latency_seconds": 30.038,
+  "model_usage": {
+    "responses": 8,
+    "input_tokens": 28529,
+    "output_tokens": 748,
+    "total_tokens": 29277,
+    "provider_http_requests": null,
+    "cost": null
+  },
+  "first_test": {
+    "success": false,
+    "passed": 0,
+    "failed": 2
+  },
+  "final_test": {
+    "success": true,
+    "passed": 2,
+    "failed": 0
+  },
+  "task_success": true,
+  "expected_files": [
+    "row.py"
+  ],
+  "changed_files": [
+    "row.py"
+  ],
+  "unexpected_files": [],
+  "pretest_edit_denied_by_policy": true,
+  "recovery_middleware_retries": 0,
+  "events": [
+    {
+      "elapsed_seconds": 17,
+      "event": "policy_decision",
+      "result": "denied",
+      "detail": "baseline test must run before file mutations"
+    },
+    {
+      "elapsed_seconds": 24,
+      "event": "test_run",
+      "attempt": 1,
+      "success": false,
+      "exit_code": 1
+    },
+    {
+      "elapsed_seconds": 24,
+      "event": "policy_decision",
+      "result": "allowed",
+      "detail": "baseline test completed"
+    },
+    {
+      "elapsed_seconds": 28,
+      "event": "test_run",
+      "attempt": 2,
+      "success": true,
+      "exit_code": 0
+    },
+    {
+      "elapsed_seconds": 30,
+      "event": "diff_created",
+      "changed_files": [
+        "row.py"
+      ]
+    },
+    {
+      "elapsed_seconds": 30,
+      "event": "run_finished",
+      "task_success": true
+    }
+  ]
+}

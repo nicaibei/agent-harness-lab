@@ -29,13 +29,13 @@ baseline_gate=true   # B 组
 
 A 组运行证据：
 
-- [fractional-tax A 组](../runs/recovery/20261107T044908Z-bf3c93fe/run.json)
-- [parse-percent A 组](../runs/recovery/20261107T045017Z-3c46c248/run.json)
+- fractional-tax A 组：本地原始产物 `runs/recovery/20261107T044908Z-bf3c93fe/run.json`。
+- parse-percent A 组：本地原始产物 `runs/recovery/20261107T045017Z-3c46c248/run.json`。
 
 B 组运行证据：
 
-- [fractional-tax B 组](../runs/recovery/20261106T123415Z-1a6d6c39/run.json)
-- [parse-percent B 组](../runs/recovery/20261106T123510Z-ecc63577/run.json)
+- fractional-tax B 组：本地原始产物 `runs/recovery/20261106T123415Z-1a6d6c39/run.json`。
+- parse-percent B 组：本地原始产物 `runs/recovery/20261106T123510Z-ecc63577/run.json`。
 
 ## 结果解释
 

@@ -21,7 +21,7 @@
 
 ## 真实运行结果
 
-运行目录：[20261107T102823Z-e6225779](../runs/recovery/20261107T102823Z-e6225779/)
+运行目录：`runs/recovery/20261107T102823Z-e6225779/`（本地原始产物，GitHub 仓库未收录）。
 
 - 首次隐藏测试：`2 failed, 1 passed`，错误为 `ModuleNotFoundError: No module named 'service_app.configs'`；
 - Agent 第一次尝试编辑时被基线测试门拒绝，先运行了隐藏测试；
@@ -30,7 +30,7 @@
 - 第二次隐藏测试：`3 passed`；
 - 运行结果：`completed=true`、`tests_passed=true`、`execution_error=null`。
 
-证据文件：[run.json](../runs/recovery/20261107T102823Z-e6225779/run.json)、[diff.patch](../runs/recovery/20261107T102823Z-e6225779/diff.patch)。
+本地原始产物：`runs/recovery/20261107T102823Z-e6225779/run.json` 和 `runs/recovery/20261107T102823Z-e6225779/diff.patch`，GitHub 仓库未收录。
 
 ## 重复运行与 Harness 修复
 

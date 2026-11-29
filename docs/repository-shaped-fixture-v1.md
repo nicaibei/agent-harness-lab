@@ -40,7 +40,7 @@ recovery_inventory_repo/
 
 ## 真实运行结果
 
-运行目录：[20261107T091935Z-160b0df4](../runs/recovery/20261107T091935Z-160b0df4/)
+运行目录：`runs/recovery/20261107T091935Z-160b0df4/`（本地原始产物，GitHub 仓库未收录）。
 
 ```text
 第一次分层测试：3 failed

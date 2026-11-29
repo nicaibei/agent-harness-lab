@@ -2,7 +2,7 @@
 
 这份笔记把“看过几个文件”变成一条可重复的源码追踪路线。目标不是背实现细节，而是能从公开入口解释：能力在哪里组装、运行时如何调用、具体实现在哪里落地。
 
-源码证据基于 `D:\langgraph_learning\deepagent` 当前 checkout，阅读对象是 `libs/deepagents`。仓库版本变化时，应重新核对下面的符号和 middleware 顺序；这里记录的是职责和调用边界，不把行号当成公共 API。
+源码阅读基于 Deep Agents 上游 checkout `220aff708682ad0883469a00531e5c4d958b47ec`，当时的包版本为 `0.7.32`，与本项目 `uv.lock` 锁定版本一致。以下链接固定到该提交；仓库版本变化时，应重新核对符号和 middleware 顺序。这里记录职责和调用边界，不把行号当成公共 API。
 
 ## 本次源码核对结果
 
@@ -33,13 +33,13 @@ create_deep_agent
 
 | 顺序 | 文件 | 先回答的问题 |
 |---|---|---|
-| 1 | [libs/ARCHITECTURE.md](../libs/ARCHITECTURE.md) | 仓库把 runtime、Agent abstraction、Harness 分成什么职责？ |
-| 2 | [graph.py](../libs/deepagents/deepagents/graph.py) | create_deep_agent 如何把模型、tools、middleware、backend、subagent 和 LangGraph 配置组装起来？ |
-| 3 | [filesystem middleware](../libs/deepagents/deepagents/middleware/filesystem.py) | 文件工具如何暴露给模型，调用前后有哪些处理？ |
-| 4 | [backend protocol](../libs/deepagents/deepagents/backends/protocol.py) | 各种 backend 必须支持什么操作，成功或失败怎么表达？ |
-| 5 | [state.py](../libs/deepagents/deepagents/backends/state.py)、[filesystem.py](../libs/deepagents/deepagents/backends/filesystem.py)、[store.py](../libs/deepagents/deepagents/backends/store.py) | 相同的文件操作如何落到不同存储介质？ |
-| 6 | [composite.py](../libs/deepagents/deepagents/backends/composite.py) 与 [sandbox.py](../libs/deepagents/deepagents/backends/sandbox.py) | 如何按路径组合不同后端，如何构建基于执行环境的后端？ |
-| 7 | libs/deepagents/tests 中相应 middleware 或 backend 单元测试 | 代码承诺的可观察行为是什么，边界情况如何处理？ |
+| 1 | [架构地图](https://github.com/langchain-ai/deepagents/blob/220aff708682ad0883469a00531e5c4d958b47ec/libs/ARCHITECTURE.md) | 仓库把 runtime、Agent abstraction、Harness 分成什么职责？ |
+| 2 | [graph.py](https://github.com/langchain-ai/deepagents/blob/220aff708682ad0883469a00531e5c4d958b47ec/libs/deepagents/deepagents/graph.py) | create_deep_agent 如何把模型、tools、middleware、backend、subagent 和 LangGraph 配置组装起来？ |
+| 3 | [filesystem middleware](https://github.com/langchain-ai/deepagents/blob/220aff708682ad0883469a00531e5c4d958b47ec/libs/deepagents/deepagents/middleware/filesystem.py) | 文件工具如何暴露给模型，调用前后有哪些处理？ |
+| 4 | [backend protocol](https://github.com/langchain-ai/deepagents/blob/220aff708682ad0883469a00531e5c4d958b47ec/libs/deepagents/deepagents/backends/protocol.py) | 各种 backend 必须支持什么操作，成功或失败怎么表达？ |
+| 5 | [state.py](https://github.com/langchain-ai/deepagents/blob/220aff708682ad0883469a00531e5c4d958b47ec/libs/deepagents/deepagents/backends/state.py)、[filesystem.py](https://github.com/langchain-ai/deepagents/blob/220aff708682ad0883469a00531e5c4d958b47ec/libs/deepagents/deepagents/backends/filesystem.py)、[store.py](https://github.com/langchain-ai/deepagents/blob/220aff708682ad0883469a00531e5c4d958b47ec/libs/deepagents/deepagents/backends/store.py) | 相同的文件操作如何落到不同存储介质？ |
+| 6 | [composite.py](https://github.com/langchain-ai/deepagents/blob/220aff708682ad0883469a00531e5c4d958b47ec/libs/deepagents/deepagents/backends/composite.py) 与 [sandbox.py](https://github.com/langchain-ai/deepagents/blob/220aff708682ad0883469a00531e5c4d958b47ec/libs/deepagents/deepagents/backends/sandbox.py) | 如何按路径组合不同后端，如何构建基于执行环境的后端？ |
+| 7 | [Deep Agents 测试目录](https://github.com/langchain-ai/deepagents/tree/220aff708682ad0883469a00531e5c4d958b47ec/libs/deepagents/tests) 中相应 middleware 或 backend 单元测试 | 代码承诺的可观察行为是什么，边界情况如何处理？ |
 
 ## 按文件写出的标准答案
 
