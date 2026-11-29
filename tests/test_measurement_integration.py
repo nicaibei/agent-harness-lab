@@ -113,6 +113,27 @@ def test_baseline_uses_callback_collector_and_persists_hashes(
     assert result["model_usage"]["observed_tokens"]["total_tokens"] == 10
 
 
+def test_baseline_issue_run_generates_task_id_and_saves_artifact(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    _offline_settings(monkeypatch)
+    monkeypatch.setattr(baseline, "RUNS_ROOT", tmp_path)
+    monkeypatch.setattr(baseline, "ChatOpenAI", lambda **kwargs: object())
+    monkeypatch.setattr(baseline, "create_deep_agent", lambda **kwargs: SimpleNamespace(
+        invoke=lambda *args, **kwargs: {"messages": []},
+    ))
+
+    issue = "Fix parsing for free-form issue runs."
+    run_dir = baseline.run_task(issue, baseline.DEFAULT_PROJECT)
+    report = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    expected_task_id = f"issue-{hashlib.sha256(issue.encode('utf-8')).hexdigest()[:12]}"
+
+    assert report["task_id"] == expected_task_id
+    assert report["schema_version"] == "run.v1"
+
+
 def test_runner_retains_prior_usage_after_later_model_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:

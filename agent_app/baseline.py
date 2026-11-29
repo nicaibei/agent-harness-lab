@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import difflib
+import hashlib
 import json
 import os
 import shutil
@@ -256,6 +257,9 @@ def run_task(issue: str, project: Path, *, task_id: str | None = None) -> Path:
     if not model_name:
         raise RuntimeError(f"Set the {MODEL_ENV} environment variable to a model ID enabled in your DeepSeek account.")
     base_url = os.environ.get(BASE_URL_ENV, DEFAULT_BASE_URL)
+    if task_id is None:
+        issue_digest = hashlib.sha256(issue.encode("utf-8")).hexdigest()[:12]
+        task_id = f"issue-{issue_digest}"
 
     run_id = f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{uuid.uuid4().hex[:8]}"
     run_dir = RUNS_ROOT / run_id

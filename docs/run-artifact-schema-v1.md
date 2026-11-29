@@ -26,7 +26,7 @@
 | --- | --- | --- |
 | `schema_version` | string | 固定为 `run.v1` |
 | `run_id` | string | 一次运行的唯一标识 |
-| `task_id` | string | 任务定义标识 |
+| `task_id` | string | 任务定义标识；仅自由输入 Issue 的 Baseline 运行使用 `issue-<Issue SHA-256 前 12 位>` |
 | `scenario` | string | 运行场景，例如 baseline 或 recovery |
 | `completed` | boolean | Agent 生命周期是否正常结束 |
 | `tests_passed` | boolean | 最后一次已解析测试结果是否通过 |
